@@ -201,7 +201,7 @@ private fun BottomPanel(colored: Boolean = false, content: @Composable () -> Uni
 }
 
 @Composable
-fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit, onNewTab: () -> Unit, onShare: () -> Unit) {
+fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit, onNewTab: () -> Unit, onCompress: () -> Unit, onExtract: () -> Unit, onOpenWith: () -> Unit, onShare: () -> Unit) {
     val entries = vm.selected.values
     var more by remember { mutableStateOf(false) }
     BottomPanel(colored = true) {
@@ -221,6 +221,11 @@ fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit,
                     }
                     if (entries.singleOrNull()?.isDirectory == true) {
                         MenuRow("Open in new tab", R.drawable.ic_add) { more = false; onNewTab() }
+                    }
+                    if (entries.singleOrNull()?.extension == "zip") MenuRow("Extract", R.drawable.ic_folder_zip) { more = false; onExtract() }
+                    MenuRow("Compress to ZIP", R.drawable.ic_folder_zip) { more = false; onCompress() }
+                    if (entries.singleOrNull()?.isDirectory == false) {
+                        MenuRow("Open with another app", R.drawable.ic_android) { more = false; onOpenWith() }
                     }
                     MenuRow("Details", R.drawable.ic_info) { more = false; onDetails() }
                 }

@@ -4,7 +4,7 @@ An Android file manager with the everyday features and look of ES File Explorer 
 Icons and logo are drawn for this app; none of ES's own files are used.
 
 - Version 0.1.0, Android 11 and newer (made for Android 13)
-- Native Kotlin and Jetpack Compose, APK about 2.8 MB
+- Native Kotlin and Jetpack Compose, APK about 13 MB, mostly the PDF engine and document fonts
 - No ads, no internet permission, no tracking
 
 Last updated: 21 December 2026
@@ -34,6 +34,19 @@ Last updated: 21 December 2026
 - Cleaner: old temporary files, empty folders, APK installers, recycle bin. Only ticked items are removed, after a confirmation, and they are deleted for good
 - Apps: open, app info, uninstall
 
+**Documents (the readers of Rapid Office Pro, built in)**
+- PDF, Word, Excel, PowerPoint, OpenDocument, CSV, e-books, web pages, text and code open inside the app
+- Same tools as Rapid Office Pro: search, zoom, night mode, slide show, PDF drawing and page editing
+- Its home screen and updater are left out, so the app still needs no internet permission
+- "Open with another app" is in the More menu
+- Office and text files can be read, not edited
+
+**ZIP**
+- Tap a ZIP to look inside and open single files without extracting everything
+- Extract to a new folder or next to the ZIP
+- Compress files and folders, with an optional password (AES-256)
+- Names that try to write outside the folder are blocked, and a failed extract leaves no partial files
+
 **File safety and security**
 - Moving to another drive copies first, checks the copy, and only then removes the original
 - Leftovers from an interrupted copy are removed at the next start
@@ -43,8 +56,9 @@ Last updated: 21 December 2026
 
 **Step 3**
 - Rename many files at once
-- Open and create ZIP archives
-- Built-in image, video, music and text viewers (files open in other apps for now)
+- RAR and 7z files (they open in other apps for now)
+- Built-in image, video and music viewers (these open in other apps for now)
+- Editing text files
 
 **Step 4**
 - Duplicate file finder
@@ -68,10 +82,14 @@ Last updated: 21 December 2026
 
 | What | Where | Result |
 |---|---|---|
-| File engine (copy, move, bin, search, cleaner) | PC, 30 automatic tests | Pass |
+| File engine (copy, move, bin, search, cleaner, ZIP) | PC, 39 automatic tests | Pass |
 | Move and copy to SD card, keep both | Android 16 emulator | Pass |
 | Cancel, app killed mid-move, move in background | Android 16 emulator | Pass |
 | Cleaner, analyzer, bookmarks, tabs | Android 16 emulator | Pass |
+| ZIP: compress with password, look inside, wrong password, extract | Android 16 emulator | Pass |
+| Open PDF, Word, CSV, text | Android 13 emulator | Pass |
+| Open Excel and PowerPoint | - | Not tested in this app yet |
+| Share one, several and mixed files | Android 13 emulator | Pass |
 | Move, delete, restore | Android 13 emulator | Pass |
 | SD card pulled out mid-move, search, share | Android 16 emulator, earlier build | Pass |
 | Folder with 10,000 files | Android 16 emulator, earlier build | Opens in about 0.3 s |
@@ -97,12 +115,15 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
 ./gradlew :engine:test :app:assembleRelease
 ```
 
+This APK is for phones (arm64). For the emulator, add `-Pemulator`.
+
 The APK is written to `%LOCALAPPDATA%\FileManagerPro-build\app\outputs\apk\release\app-release.apk`
 (outside OneDrive, which locks files during a build).
 
 | Folder | Contents |
 |---|---|
 | `engine/` | File work without any Android code, with its tests |
+| `office/` | Document readers copied from Rapid Office Pro v1.3 (the original project is unchanged) |
 | `app/` | The Android app: screens, tabs, background service |
 | `design-review/` | Screenshots and the logo |
 | `signing/` | Private signing key (not in git) |

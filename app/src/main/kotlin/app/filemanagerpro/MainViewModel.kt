@@ -23,6 +23,7 @@ import app.filemanagerpro.engine.OpResult
 import app.filemanagerpro.engine.Search
 import app.filemanagerpro.engine.SortKey
 import app.filemanagerpro.engine.SortOrder
+import app.filemanagerpro.engine.ZipContents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -30,10 +31,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.util.UUID
 
 sealed interface Screen {
     data object Home : Screen
@@ -44,6 +47,9 @@ sealed interface Screen {
     data object Cleaner : Screen
     data object Bookmarks : Screen
     data object Apps : Screen
+
+    /** Inside the ZIP [path], at [folder]; empty is its top level. */
+    data class Zip(val path: String, val folder: String = "") : Screen
 
     /** [root] is null when searching every drive. */
     data class Search(val root: String?) : Screen
@@ -124,6 +130,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var apps by mutableStateOf<List<AppItem>?>(null)
         private set
+
+    var zip by mutableStateOf<ZipContents?>(null)
+        private set
+
+    /** The last password that worked, kept in memory only so that a protected ZIP doesn't ask for every file. */
+    private var zipPassword: Pair<String, String>? = null
+
+    /** Files to show once they have been taken out of a ZIP. */
+    val toOpen = Channel<FileEntry>(Channel.BUFFERED)
 
     /** Selected paths. A state map, so toggling one row redraws only that row. */
     val selected = mutableStateMapOf<String, FileEntry>()
@@ -276,6 +291,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 is Screen.Search -> runSearch(target, typing)
                 Screen.Bookmarks -> {}
+                is Screen.Zip -> {
+                    zip = null
+                    try {
+                        val read = readZip(target.path)
+                        zip = read
+                        content = Content.Ready(read.list(target.folder))
+                    } catch (e: IOException) {
+                        content = Content.Failed(FileOps.describe(e))
+                    }
+                }
                 Screen.Apps -> apps = withContext(Dispatchers.IO) { installedApps(app) }
                 Screen.Analyzer -> {
                     val (perKind, largest) = withContext(Dispatchers.IO) {
@@ -408,6 +433,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             OpResult(results.sumOf { it.done }, 0, results.flatMap { it.failures }, results.any { it.cancelled })
         }
+    }
+
+    suspend fun readZip(path: String): ZipContents = withContext(Dispatchers.IO) { app.zip.read(Paths.get(path)) }
+
+    fun passwordFor(zip: String): String? = zipPassword?.takeIf { it.first == zip }?.second
+
+    fun extract(zip: String, password: String?, newFolder: Boolean) {
+        val path = Paths.get(zip)
+        val name = path.fileName.toString()
+        selected.clear()
+        run("Extracting $name", "extracted") {
+            app.zip.extract(path, path.parent, it, password, if (newFolder) name.substringBeforeLast('.') else null)
+        }
+    }
+
+    /** Takes one file out of a ZIP into the cache and shows it. */
+    fun openFromZip(zip: String, inside: String, password: String?) {
+        app.operations.start("Opening ${inside.substringAfterLast('/')}", { job ->
+            val dir = File(app.previews, UUID.randomUUID().toString()).apply { mkdirs() }
+            app.zip.extract(Paths.get(zip), dir.toPath(), job, password, only = inside)
+        }) { result ->
+            withContext(Dispatchers.Main) {
+                if (result.failures.isNotEmpty()) failures = result.failures
+                val file = result.outputs.firstOrNull()?.let { Listing.entry(Paths.get(it)) } ?: return@withContext
+                if (password != null) zipPassword = zip to password
+                toOpen.trySend(file)
+            }
+        }
+    }
+
+    fun compress(entries: List<FileEntry>, name: String, password: String?) {
+        val sources = entries.map { Paths.get(it.path) }
+        val dir = sources.firstOrNull()?.parent ?: return
+        selected.clear()
+        run("Compressing ${items(sources.size)}", "compressed into $name") { app.zip.compress(sources, dir, name, it, password) }
     }
 
     fun cancelOperation() = app.operations.cancel()

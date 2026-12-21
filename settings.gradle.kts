@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "FileManagerPro"
-include(":engine", ":app")
+include(":engine", ":office", ":app")

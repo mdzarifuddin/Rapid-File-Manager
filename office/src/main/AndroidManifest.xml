@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Only this app opens the readers, so none of them is exported. -->
+    <application android:largeHeap="true">
+        <activity
+            android:name="top.teamaos.pdfreader.ui.ReaderActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.RapidPDF.Reader" />
+        <activity
+            android:name="top.teamaos.pdfreader.ui.OfficeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.RapidPDF.Reader" />
+        <activity
+            android:name="top.teamaos.pdfreader.ui.SettingsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.RapidPDF" />
+    </application>
+</manifest>

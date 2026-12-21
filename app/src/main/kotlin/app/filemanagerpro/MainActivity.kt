@@ -64,6 +64,11 @@ import app.filemanagerpro.ui.AppTheme
 import app.filemanagerpro.ui.AppsScreen
 import app.filemanagerpro.ui.BookmarksScreen
 import app.filemanagerpro.ui.CleanerScreen
+import app.filemanagerpro.ui.CompressDialog
+import app.filemanagerpro.ui.ExtractDialog
+import app.filemanagerpro.ui.PasswordDialog
+import app.filemanagerpro.ui.ZipScreen
+import top.teamaos.pdfreader.Office
 import app.filemanagerpro.ui.BrowserScreen
 import app.filemanagerpro.ui.ConfirmDeleteDialog
 import app.filemanagerpro.ui.ConflictDialog
@@ -96,6 +101,9 @@ private sealed interface Dialog {
     data class Rename(val entry: FileEntry) : Dialog
     data class Details(val entries: List<FileEntry>) : Dialog
     data class Bin(val item: BinItem) : Dialog
+    data class Compress(val entries: List<FileEntry>) : Dialog
+    data class Extract(val zip: String) : Dialog
+    data class OpenLocked(val zip: String, val inside: String) : Dialog
     data class Purge(val items: List<BinItem>) : Dialog
 }
 
@@ -160,6 +168,7 @@ class MainActivity : ComponentActivity() {
                 if (result == SnackbarResult.ActionPerformed) m.undo?.invoke()
             }
         }
+        LaunchedEffect(Unit) { for (f in vm.toOpen) openFile(f) }
         val isWorking = op != null && op?.question == null
         LaunchedEffect(isWorking) {
             // Only a long operation needs a notification. Never cover our own question with Android's.
@@ -225,6 +234,9 @@ class MainActivity : ComponentActivity() {
                             onRename = { dialog = Dialog.Rename(vm.selected.values.first()) },
                             onDetails = { dialog = Dialog.Details(vm.selected.values.toList()) },
                             onNewTab = { vm.openInNewTab(Screen.Folder(vm.selected.keys.first())) },
+                            onCompress = { dialog = Dialog.Compress(vm.selected.values.toList()) },
+                            onExtract = { dialog = Dialog.Extract(vm.selected.keys.first()) },
+                            onOpenWith = { openElsewhere(vm.selected.values.first(), choose = true) },
                             onShare = { share(vm.selected.values.toList()) },
                         )
                         running != null -> OperationBar(running, vm::cancelOperation)
@@ -242,6 +254,11 @@ class MainActivity : ComponentActivity() {
                             Screen.Cleaner -> CleanerScreen(vm, padding)
                             Screen.Bookmarks -> BookmarksScreen(vm, padding)
                             Screen.Apps -> AppsScreen(vm, padding)
+                            is Screen.Zip -> ZipScreen(vm, screen, padding, { dialog = Dialog.Extract(screen.path) }) { inside ->
+                                val password = vm.passwordFor(screen.path)
+                                if (vm.zip?.needsPassword == true && password == null) dialog = Dialog.OpenLocked(screen.path, inside)
+                                else vm.openFromZip(screen.path, inside, password)
+                            }
                             Screen.Bin -> BinScreen(padding) { dialog = Dialog.Bin(it) }
                             else -> BrowserScreen(vm, padding, ::openFile)
                         }
@@ -262,6 +279,7 @@ class MainActivity : ComponentActivity() {
         Screen.Cleaner -> R.drawable.ic_cleaning_services
         Screen.Bookmarks -> R.drawable.ic_bookmark
         Screen.Apps -> R.drawable.ic_android
+        is Screen.Zip -> R.drawable.ic_folder_zip
         is Screen.Media -> screen.category.icon
         else -> if (vm.home?.drives?.any { it.path == (screen as? Screen.Folder)?.path } == true) R.drawable.ic_smartphone else R.drawable.ic_folder_fill
     }
@@ -273,6 +291,7 @@ class MainActivity : ComponentActivity() {
         Screen.Cleaner -> "Cleaner"
         Screen.Bookmarks -> "Bookmarks"
         Screen.Apps -> "Apps"
+        is Screen.Zip -> screen.path.substringAfterLast('/')
         is Screen.Media -> screen.category.label
         is Screen.Search -> "Search"
         is Screen.Folder -> vm.home?.drives?.firstOrNull { it.path == screen.path }?.name ?: screen.path.substringAfterLast('/')
@@ -324,6 +343,18 @@ class MainActivity : ComponentActivity() {
                     TextButton({ set(Dialog.Purge(listOf(dialog.item))) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 },
             )
+            is Dialog.Compress -> CompressDialog(dialog.entries, taken, close) { name, password ->
+                close()
+                vm.compress(dialog.entries, name, password)
+            }
+            is Dialog.Extract -> ExtractDialog(vm, dialog.zip, close) { password, newFolder ->
+                close()
+                vm.extract(dialog.zip, password, newFolder)
+            }
+            is Dialog.OpenLocked -> PasswordDialog(close) {
+                close()
+                vm.openFromZip(dialog.zip, dialog.inside, it)
+            }
             is Dialog.Purge -> ConfirmDeleteDialog(dialog.items.size, close) { close(); vm.deleteForever(dialog.items) }
         }
     }
@@ -342,12 +373,19 @@ class MainActivity : ComponentActivity() {
     private fun mimeOf(entry: FileEntry): String =
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(entry.extension) ?: "application/octet-stream"
 
-    private fun openFile(entry: FileEntry) {
+    /** Documents and ZIPs open inside the app; everything else in the app Android picks. */
+    private fun openFile(entry: FileEntry) = when {
+        entry.extension == "zip" -> vm.open(Screen.Zip(entry.path))
+        Office.canOpen(entry.name) -> Office.open(this, File(entry.path))
+        else -> openElsewhere(entry, choose = false)
+    }
+
+    private fun openElsewhere(entry: FileEntry, choose: Boolean) {
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uriOf(entry.path), mimeOf(entry))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
-            startActivity(intent)
+            startActivity(if (choose) Intent.createChooser(intent, null) else intent)
         } catch (_: ActivityNotFoundException) {
             vm.messages.trySend(Message("No app on this phone can open this file"))
         }

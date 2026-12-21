@@ -1,3 +1,5 @@
 <paths>
     <root-path name="storage" path="storage/" />
+    <!-- Files opened from inside a ZIP, and pages made by the PDF reader. -->
+    <cache-path name="made" path="." />
 </paths>
