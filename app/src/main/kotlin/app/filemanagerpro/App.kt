@@ -46,7 +46,8 @@ class App : Application(), SingletonImageLoader.Factory {
     val junk = Junk()
     val operations by lazy { Operations(this) {
             journal.cleanUp()
-            vaultPreviews.deleteRecursively()
+            // Left behind when the app was closed with the vault open.
+            if (vaultPreviews.exists()) wipePreviews()
             val yesterday = System.currentTimeMillis() - 24L * 60 * 60 * 1000
             previews.listFiles { f -> f.lastModified() < yesterday }?.forEach { it.deleteRecursively() }
             Office.clearLeftovers(this, yesterday)
@@ -62,7 +63,15 @@ class App : Application(), SingletonImageLoader.Factory {
         if (!vaultOpen) return
         vault.lock()
         vaultOpen = false
-        thread(name = "vault-clean-up") { vaultPreviews.deleteRecursively() }
+        guard.closeVaultScreens {
+            Office.close(vaultPreviews)
+            thread(name = "vault-clean-up") { if (vaultPreviews.exists()) wipePreviews() }
+        }
+    }
+
+    private fun wipePreviews() {
+        Office.forget(this, vaultPreviews)
+        vaultPreviews.deleteRecursively()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

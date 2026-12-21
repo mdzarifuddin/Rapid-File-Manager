@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
@@ -158,7 +159,7 @@ class PlayerActivity : ComponentActivity() {
         } catch (_: IOException) {
             emptyList()
         }
-        return if (path in files) files.take(MOST) .let { if (path in it) it else listOf(path) } else listOf(path)
+        return if (path in files) files.take(MOST).let { if (path in it) it else listOf(path) } else listOf(path)
     }
 
     private fun item(path: String) = MediaItem.Builder()
@@ -178,6 +179,7 @@ class PlayerActivity : ComponentActivity() {
             setShowSubtitleButton(isVideo)
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
             if (!isVideo) {
+                setShutterBackgroundColor(0xFF14233B.toInt())
                 defaultArtwork = ContextCompat.getDrawable(context, R.drawable.music_cover)
                 controllerShowTimeoutMs = 0
                 controllerHideOnTouch = false
@@ -201,7 +203,16 @@ class PlayerActivity : ComponentActivity() {
             val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             title.translationY = bars.top.toFloat()
             title.setPadding((20 * dp).toInt() + bars.left, title.paddingTop, (20 * dp).toInt() + bars.right, title.paddingBottom)
-            view.findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.setPadding(bars.left, 0, bars.right, bars.bottom)
+            view.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_controller)?.run {
+                setPadding(bars.left, 0, bars.right, bars.bottom)
+                clipToPadding = false
+            }
+            // The buttons stay clear of the bars, but the shade behind them covers the whole screen.
+            view.findViewById<View>(androidx.media3.ui.R.id.exo_controls_background)?.let { shade ->
+                if (!isVideo) shade.setBackgroundColor(Color.TRANSPARENT)
+                (shade.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(-bars.left, 0, -bars.right, -bars.bottom)
+                shade.requestLayout()
+            }
             insets
         }
         if (!isVideo) return

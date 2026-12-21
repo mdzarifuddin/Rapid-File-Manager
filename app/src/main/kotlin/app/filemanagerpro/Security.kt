@@ -110,6 +110,15 @@ class Guard(private val app: App) : Application.ActivityLifecycleCallbacks {
 
     private val needsUnlock get() = isOn && !unlocked && canLock
 
+    /** Screens that were opened while the vault was open, and so may show one of its files. */
+    private val vaultScreens = LinkedHashSet<Activity>()
+
+    fun closeVaultScreens(then: () -> Unit) {
+        vaultScreens.toList().forEach(Activity::finish)
+        // They need a moment to go away before their documents can be closed.
+        Handler(Looper.getMainLooper()).postDelayed(then, 600)
+    }
+
     fun unlocked() {
         unlocked = true
     }
@@ -121,7 +130,8 @@ class Guard(private val app: App) : Application.ActivityLifecycleCallbacks {
         }
         if (activity is LockActivity) return
         // Keeps the files out of the list of recent apps as well.
-        if (isOn) activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // A document opened from the vault must not end up there or in a screenshot either.
+        if (isOn || (app.vaultOpen && activity !is MainActivity)) activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (needsUnlock) {
             activity.window.decorView.visibility = View.INVISIBLE
             activity.startActivity(Intent(activity, LockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_SINGLE_TOP))
@@ -138,10 +148,15 @@ class Guard(private val app: App) : Application.ActivityLifecycleCallbacks {
         main.postDelayed(app::lockVault, VAULT_GRACE_MS)
     }
 
-    override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+    override fun onActivityCreated(activity: Activity, state: Bundle?) {
+        if (app.vaultOpen && activity !is MainActivity && activity !is EditActivity && activity !is LockActivity) vaultScreens.add(activity)
+    }
+
     override fun onActivityPaused(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
-    override fun onActivityDestroyed(activity: Activity) = Unit
+    override fun onActivityDestroyed(activity: Activity) {
+        vaultScreens.remove(activity)
+    }
 
     private companion object {
         /** Long enough for picking an app to share with, short enough for a phone left on a table. */

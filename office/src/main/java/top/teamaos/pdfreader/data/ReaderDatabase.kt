@@ -291,6 +291,11 @@ class ReaderDatabase private constructor(context: Context) :
         Unit
     }
 
+    suspend fun removeUnder(uriPrefix: String) = io(Unit) {
+        writableDatabase.delete("documents", "substr(uri, 1, ${uriPrefix.length}) = ?", arrayOf(uriPrefix))
+        Unit
+    }
+
     /**
      * Point a history entry at where its file really is, keeping its reading position, bookmarks
      * and marks. If that file already has its own entry, the stale one is dropped instead.

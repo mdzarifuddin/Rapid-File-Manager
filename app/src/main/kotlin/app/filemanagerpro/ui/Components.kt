@@ -9,6 +9,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import app.filemanagerpro.R
 import app.filemanagerpro.engine.FileEntry
 import app.filemanagerpro.engine.FolderInfo
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -251,7 +253,12 @@ fun SearchField(query: String, onChange: (String) -> Unit) {
 @Composable
 fun TabStrip(ids: List<Int>, tabs: List<Pair<String, Int>>, current: Int, onSwitch: (Int) -> Unit, onClose: () -> Unit) {
     val state = rememberLazyListState()
-    LaunchedEffect(current, tabs.size) { state.animateScrollToItem((current - 1).coerceAtLeast(0)) }
+    LaunchedEffect(current, tabs.size) {
+        state.animateScrollToItem((current - 1).coerceAtLeast(0))
+        // Once more when the pill has grown to its full width, or its close button could stay cut off.
+        delay(700)
+        if (state.canScrollForward && current == tabs.lastIndex) state.animateScrollBy(10_000f)
+    }
     LazyRow(state = state, verticalAlignment = Alignment.CenterVertically) {
         itemsIndexed(tabs, key = { i, _ -> ids[i] }) { i, (label, icon) ->
             // The pill grows and shrinks as tabs change instead of jumping.
