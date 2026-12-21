@@ -1,12 +1,16 @@
 package app.filemanagerpro.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import app.filemanagerpro.AppItem
 import app.filemanagerpro.Category
@@ -259,6 +265,20 @@ fun AppsScreen(vm: MainViewModel, padding: PaddingValues) {
     val context = LocalContext.current
     val apps = vm.apps
     var picked by remember { mutableStateOf<AppItem?>(null) }
+    // Android removes the app after its own prompt has closed, so wait for the news instead of guessing.
+    DisposableEffect(Unit) {
+        val removed = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = vm.refresh()
+        }
+        val filter = IntentFilter(Intent.ACTION_PACKAGE_REMOVED).apply { addDataScheme("package") }
+        ContextCompat.registerReceiver(context, removed, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(removed) }
+    }
+    fun uninstall(app: AppItem) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}"))) }
+    }
+    // Apps that came with the phone can't be uninstalled; their options are shown instead.
+    fun hold(app: AppItem) = if (app.isSystem) picked = app else uninstall(app)
     if (apps == null) {
         Box(Modifier.padding(padding)) { SlowLoading() }
         return
@@ -266,7 +286,7 @@ fun AppsScreen(vm: MainViewModel, padding: PaddingValues) {
     Files(vm.gridView, padding = padding) {
         items(apps, key = { it.packageName }) { app ->
             if (vm.gridView) Column(
-                Modifier.fillMaxWidth().clickable { picked = app }.padding(horizontal = 4.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().combinedClickable(onLongClickLabel = "Uninstall", onLongClick = { hold(app) }) { picked = app }.padding(horizontal = 4.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 AppIcon(app.packageName, 52.dp)
@@ -280,7 +300,7 @@ fun AppsScreen(vm: MainViewModel, padding: PaddingValues) {
                 )
                 Text(context.bytes(app.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else Row(
-                Modifier.fillMaxWidth().clickable { picked = app }.padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().combinedClickable(onLongClickLabel = "Uninstall", onLongClick = { hold(app) }) { picked = app }.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -310,7 +330,7 @@ fun AppsScreen(vm: MainViewModel, padding: PaddingValues) {
                     TextButton({ go(context.packageManager.getLaunchIntentForPackage(app.packageName)) }) { Text("Open") }
                     TextButton({ go(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, target)) }) { Text("App info and cache") }
                     if (!app.isSystem) {
-                        TextButton({ go(Intent(Intent.ACTION_DELETE, target)) }) { Text("Uninstall", color = MaterialTheme.colorScheme.error) }
+                        TextButton({ picked = null; uninstall(app) }) { Text("Uninstall", color = MaterialTheme.colorScheme.error) }
                     }
                 }
             },

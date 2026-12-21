@@ -31,12 +31,13 @@ Last updated: 21 December 2026
 - Folder icons show what is mostly inside: photos, videos, music, PDF, Word, Excel, slides, ZIP, apps or mixed. An empty folder has no paper in it
 - List view shows how many items a folder holds
 - Pictures open in the phone's own gallery
+- Tap an APK to install it. The first time, Android asks to allow installs from this app. APKS and XAPK bundles are not supported
 - Recycle bin with restore. Files stay there until the bin is emptied
 
 **Tools**
 - Space Analyzer: space per file type and the largest files
 - Cleaner: old temporary files, empty folders, APK installers, recycle bin. Only ticked items are removed, after a confirmation, and they are deleted for good
-- Apps: open, app info, uninstall
+- Apps: tap for open, app info and uninstall; hold an app to uninstall it directly. Android always asks first
 
 **Documents (the readers of Rapid Office Pro, built in)**
 - PDF, Word, Excel, PowerPoint, OpenDocument, CSV, e-books, web pages, text and code open inside the app
@@ -99,6 +100,7 @@ Last updated: 21 December 2026
 | Folder with 10,000 files | Android 16 emulator, earlier build | Opens in about 0.3 s |
 | Scrolling 1,500 folders | Android 13 emulator | 0-4% slow frames, same as plain files (one unexplained slow spell right after installing) |
 | Tab swipe, grid screens, folder icons, picture opens in gallery | Android 13 emulator | Pass |
+| Hold an app to uninstall, tap an APK to install | Android 13 emulator | Pass |
 | Battery use, USB drive | - | Not tested |
 
 On the real phone (Xiaomi, Android 13) the app is installed and starts. Its features have not been tested there yet.
