@@ -9,6 +9,7 @@ import net.lingala.zip4j.model.enums.AesKeyStrength
 import net.lingala.zip4j.model.enums.CompressionLevel
 import net.lingala.zip4j.model.enums.EncryptionMethod
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.DirectoryIteratorException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -35,16 +36,17 @@ class ZipContents(private val files: Map<String, FileEntry>, val needsPassword: 
     }
 }
 
-class Zip(private val journal: TempJournal, private val io: DeviceIo = DeviceIo()) {
+/** Reads ZIP itself and everything else through [others]; writes ZIP only. */
+class Zip(private val journal: TempJournal, private val io: DeviceIo = DeviceIo(), private val others: ArchiveFormat? = null) {
 
     @Throws(IOException::class)
     fun read(archive: Path): ZipContents = opened(archive, null) { zip ->
         val files = LinkedHashMap<String, FileEntry>()
-        for (h in zip.fileHeaders) {
-            val path = safePath(h.fileName) ?: continue
-            files[path] = FileEntry(path, path.substringAfterLast('/'), h.isDirectory, h.uncompressedSize.coerceAtLeast(0), h.lastModifiedTimeEpoch)
+        for (h in zip.items) {
+            val path = safePath(h.name) ?: continue
+            files[path] = FileEntry(path, path.substringAfterLast('/'), h.isDirectory, h.size, h.modified)
         }
-        ZipContents(files, zip.isEncrypted)
+        ZipContents(files, zip.needsPassword)
     }
 
     /**
@@ -60,8 +62,8 @@ class Zip(private val journal: TempJournal, private val io: DeviceIo = DeviceIo(
         var cancelled = false
         try {
             opened(archive, password) { zip ->
-                val headers = zip.fileHeaders.filter { only == null || safePath(it.fileName) == only }
-                val total = headers.sumOf { it.uncompressedSize.coerceAtLeast(0) }
+                val headers = zip.items.filter { only == null || safePath(it.name) == only }
+                val total = headers.sumOf { it.size }
                 if (total > io.usableSpace(dir)) throw NoSpaceException()
                 val base = newFolder?.let { name ->
                     val wanted = dir.resolve(name)
@@ -69,15 +71,19 @@ class Zip(private val journal: TempJournal, private val io: DeviceIo = DeviceIo(
                 } ?: dir
                 var bytes = 0L
                 for ((i, h) in headers.withIndex()) {
-                    val path = safePath(h.fileName)
-                    val name = path?.substringAfterLast('/') ?: h.fileName
+                    val path = safePath(h.name)
+                    val name = path?.substringAfterLast('/') ?: h.name
                     fun report() {
                         job.check()
                         job.onProgress(Progress(i, headers.size, bytes, total, name))
                     }
                     report()
                     if (path == null) {
-                        failures.add(Failure(h.fileName, "Skipped: its name points outside the folder"))
+                        failures.add(Failure(h.name, "Skipped: its name points outside the folder"))
+                        continue
+                    }
+                    if (h.problem != null) {
+                        failures.add(Failure(path, h.problem))
                         continue
                     }
                     try {
@@ -90,7 +96,7 @@ class Zip(private val journal: TempJournal, private val io: DeviceIo = DeviceIo(
                         var replace = false
                         if (Files.exists(target, NOFOLLOW_LINKS)) {
                             val existing = Listing.entry(target) ?: throw IOException("The existing file can't be read")
-                            val choice = job.onConflict(Conflict(FileEntry(path, name, false, h.uncompressedSize, h.lastModifiedTimeEpoch), existing))
+                            val choice = job.onConflict(Conflict(FileEntry(path, name, false, h.size, h.modified), existing))
                             job.check()
                             if (choice == ConflictChoice.SKIP) {
                                 skipped++
@@ -104,7 +110,7 @@ class Zip(private val journal: TempJournal, private val io: DeviceIo = DeviceIo(
                             outputs.add(write(zip, h, target, replace) { bytes += it; report() }.toString())
                             done++
                         } finally {
-                            bytes = start + h.uncompressedSize.coerceAtLeast(0)
+                            bytes = start + h.size
                         }
                     } catch (e: IOException) {
                         // These would fail in the same way for every other file.
@@ -123,10 +129,10 @@ class Zip(private val journal: TempJournal, private val io: DeviceIo = DeviceIo(
         return OpResult(done, skipped, failures, cancelled, outputs)
     }
 
-    private fun write(zip: ZipFile, h: FileHeader, target: Path, replace: Boolean, onBytes: (Int) -> Unit): Path = temporary(target.parent) { temp ->
+    private fun write(zip: OpenArchive, h: ArchiveItem, target: Path, replace: Boolean, onBytes: (Int) -> Unit): Path = temporary(target.parent) { temp ->
         var written = 0L
         try {
-            zip.getInputStream(h).use { input ->
+            zip.open(h).use { input ->
                 io.openOutput(temp).use { output ->
                     val buffer = ByteArray(BUFFER)
                     while (true) {
@@ -134,17 +140,17 @@ class Zip(private val journal: TempJournal, private val io: DeviceIo = DeviceIo(
                         if (n < 0) break
                         written += n
                         // A file made to unpack into far more than it claims must not fill the phone.
-                        if (written > h.uncompressedSize) throw IOException("The ZIP is damaged")
+                        if (written > h.size) throw IOException("The archive is damaged")
                         output.write(buffer, 0, n)
                         onBytes(n)
                     }
                 }
             }
         } catch (e: IOException) {
-            throw readable(e, h.isEncrypted)
+            throw readable(e, zip.needsPassword)
         }
-        if (written != h.uncompressedSize) throw IOException("The ZIP is damaged")
-        runCatching { Files.setLastModifiedTime(temp, FileTime.fromMillis(h.lastModifiedTimeEpoch)) }
+        if (written != h.size) throw IOException("The archive is damaged")
+        runCatching { Files.setLastModifiedTime(temp, FileTime.fromMillis(h.modified)) }
         val final = if (!replace && Files.exists(target, NOFOLLOW_LINKS)) Names.free(target.parent, target.fileName.toString(), false) else target
         io.rename(temp, final)
         final
@@ -270,13 +276,26 @@ class Zip(private val journal: TempJournal, private val io: DeviceIo = DeviceIo(
         created.add(dir)
     }
 
-    private fun <T> opened(archive: Path, password: String?, use: (ZipFile) -> T): T = try {
-        ZipFile(archive.toFile(), password?.toCharArray()).use { zip ->
-            if (!Files.isReadable(archive)) throw IOException("This file can't be read")
-            use(zip)
+    private fun <T> opened(archive: Path, password: String?, use: (OpenArchive) -> T): T {
+        if (!Files.isReadable(archive)) throw IOException("This file can't be read")
+        val name = archive.fileName.toString()
+        val format = if (others == null || ArchiveNames.isZip(name) || !ArchiveNames.isArchive(name)) ArchiveFormat(::OpenZip) else others
+        return try {
+            format.open(archive, password).use(use)
+        } catch (e: ZipException) {
+            throw readable(e, false)
         }
-    } catch (e: ZipException) {
-        throw readable(e, false)
+    }
+
+    private class OpenZip(archive: Path, password: String?) : OpenArchive {
+        private val zip = ZipFile(archive.toFile(), password?.toCharArray())
+        private val headers: Map<ArchiveItem, FileHeader> = zip.fileHeaders.associateByTo(LinkedHashMap()) {
+            ArchiveItem(it.fileName, it.isDirectory, it.uncompressedSize.coerceAtLeast(0), it.lastModifiedTimeEpoch)
+        }
+        override val items = headers.keys.toList()
+        override val needsPassword: Boolean = zip.isEncrypted
+        override fun open(item: ArchiveItem): InputStream = zip.getInputStream(headers.getValue(item))
+        override fun close() = zip.close()
     }
 
     private fun readable(e: IOException, encrypted: Boolean): IOException = when {
