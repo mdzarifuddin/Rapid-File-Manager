@@ -95,7 +95,7 @@ Last updated: 21 December 2026
 | Folder with 10,000 files | Android 16 emulator, earlier build | Opens in about 0.3 s |
 | Battery use, USB drive | - | Not tested |
 
-<!-- PHONE -->
+On the real phone (Xiaomi, Android 13) the app is installed and starts. Its features have not been tested there yet.
 
 ## Signing key: keep a backup
 
