@@ -7,7 +7,8 @@ plugins {
 }
 
 // The private signing key stays out of git. Losing it means updates can no longer be installed over the app.
-val signingDir = rootProject.file("signing")
+// -PsigningDir=... points a second checkout at it without copying the key.
+val signingDir = rootProject.file(findProperty("signingDir") ?: "signing")
 val signingProperties = Properties().apply {
     signingDir.resolve("keystore.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
 }

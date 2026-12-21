@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -117,19 +118,12 @@ fun HomeScreen(vm: MainViewModel, padding: PaddingValues, openMenu: () -> Unit, 
                 }
             }
             if (vm.showNewFiles) {
-                if (vm.gridView) {
-                    for (four in data.recent.chunked(4)) CellRow(four) { f, slot ->
-                        FileCell(f, false, { openFile(f) }, { vm.open(Screen.Folder(f.path.substringBeforeLast('/'))) }, modifier = slot)
-                    }
-                } else for (f in data.recent) {
-                    FileRow(f, fileDetail(f), false, { openFile(f) }, { vm.open(Screen.Folder(f.path.substringBeforeLast('/'))) })
-                }
+                key(vm.gridView) { NewFiles(vm.gridView, data.recent, openFile) { vm.open(Screen.Folder(it.path.substringBeforeLast('/'))) } }
             }
         }
         Card {
             Text("Bookmarks", Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp), style = MaterialTheme.typography.titleMedium)
-            if (vm.gridView) CellRow(vm.bookmarks.take(4)) { b, slot -> BookmarkCell(b, slot) { vm.open(Screen.Folder(b)) } }
-            else for (b in vm.bookmarks.take(4)) BookmarkRow(b, { vm.open(Screen.Folder(b)) })
+            key(vm.gridView) { FirstBookmarks(vm.gridView, vm.bookmarks.take(4)) { vm.open(Screen.Folder(it)) } }
             Text(
                 "View all  >",
                 Modifier.fillMaxWidth().clickable { vm.open(Screen.Bookmarks) }.padding(14.dp),
@@ -138,6 +132,28 @@ fun HomeScreen(vm: MainViewModel, padding: PaddingValues, openMenu: () -> Unit, 
                 textAlign = TextAlign.Center,
             )
         }
+    }
+}
+
+// The grid and the list are always called under key(grid). Without it Compose reuses the state of one view
+// for the other and the app crashes when the view is switched.
+@Composable
+private fun NewFiles(grid: Boolean, files: List<FileEntry>, onOpen: (FileEntry) -> Unit, onShowFolder: (FileEntry) -> Unit) {
+    if (grid) {
+        files.chunked(4).forEach { four ->
+            CellRow(four) { f, slot -> FileCell(f, false, { onOpen(f) }, { onShowFolder(f) }, modifier = slot) }
+        }
+    } else {
+        files.forEach { f -> key(f.path) { FileRow(f, fileDetail(f), false, { onOpen(f) }, { onShowFolder(f) }) } }
+    }
+}
+
+@Composable
+private fun FirstBookmarks(grid: Boolean, paths: List<String>, onOpen: (String) -> Unit) {
+    if (grid) {
+        CellRow(paths) { b, slot -> BookmarkCell(b, slot) { onOpen(b) } }
+    } else {
+        paths.forEach { b -> key(b) { BookmarkRow(b, { onOpen(b) }) } }
     }
 }
 
