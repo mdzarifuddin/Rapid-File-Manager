@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">File Manager Pro</string>
+    <color name="background">#FAFBFA</color>
+    <color name="launcher">#0F5F54</color>
+    <style name="Theme.App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+</resources>
