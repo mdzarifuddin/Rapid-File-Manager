@@ -29,13 +29,18 @@ class RecycleBin(
     fun put(targets: List<Path>, job: Job): OpResult = each(targets, job, { it.toString() }, ::putOne)
 
     /** Puts items back where they were. If the name was taken meanwhile, the restored one gets a number. */
-    fun restore(items: List<BinItem>, job: Job): OpResult = each(items, job, { it.originalPath }) { item ->
-        val original = Paths.get(item.originalPath)
-        Files.createDirectories(original.parent)
-        val taken = Files.exists(original, NOFOLLOW_LINKS)
-        val target = if (taken) Names.free(original.parent, original.fileName.toString(), item.entry.isDirectory) else original
-        io.rename(Paths.get(item.entry.path), target)
-        removeSlot(item)
+    fun restore(items: List<BinItem>, job: Job): OpResult {
+        val outputs = ArrayList<String>()
+        val result = each(items, job, { it.originalPath }) { item ->
+            val original = Paths.get(item.originalPath)
+            Files.createDirectories(original.parent)
+            val taken = Files.exists(original, NOFOLLOW_LINKS)
+            val target = if (taken) Names.free(original.parent, original.fileName.toString(), item.entry.isDirectory) else original
+            io.rename(Paths.get(item.entry.path), target)
+            outputs.add(target.toString())
+            removeSlot(item)
+        }
+        return result.copy(outputs = outputs)
     }
 
     fun deleteForever(items: List<BinItem>, job: Job): OpResult {

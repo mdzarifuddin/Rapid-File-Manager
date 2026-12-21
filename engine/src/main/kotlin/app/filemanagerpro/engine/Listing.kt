@@ -1,6 +1,7 @@
 package app.filemanagerpro.engine
 
 import java.io.IOException
+import java.nio.file.DirectoryIteratorException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -26,12 +27,16 @@ object Listing {
     @Throws(IOException::class)
     fun list(dir: Path, showHidden: Boolean): List<FileEntry> {
         val out = ArrayList<FileEntry>()
-        Files.newDirectoryStream(dir).use { stream ->
-            for (p in stream) {
-                val name = p.fileName.toString()
-                if (name.startsWith(INTERNAL_PREFIX) || (!showHidden && name.startsWith("."))) continue
-                entry(p)?.let(out::add)
+        try {
+            Files.newDirectoryStream(dir).use { stream ->
+                for (p in stream) {
+                    val name = p.fileName.toString()
+                    if (name.startsWith(INTERNAL_PREFIX) || (!showHidden && name.startsWith("."))) continue
+                    entry(p)?.let(out::add)
+                }
             }
+        } catch (e: DirectoryIteratorException) {
+            throw e.cause ?: IOException("The storage couldn't be read")
         }
         return out
     }

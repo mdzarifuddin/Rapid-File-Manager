@@ -3,6 +3,7 @@ package app.filemanagerpro
 import android.app.Application
 import android.content.Context
 import android.os.Environment
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -16,16 +17,22 @@ import app.filemanagerpro.engine.Failure
 import app.filemanagerpro.engine.FileEntry
 import app.filemanagerpro.engine.FileOps
 import app.filemanagerpro.engine.Job
+import app.filemanagerpro.engine.JunkReport
 import app.filemanagerpro.engine.Listing
 import app.filemanagerpro.engine.OpResult
+import app.filemanagerpro.engine.Search
 import app.filemanagerpro.engine.SortKey
 import app.filemanagerpro.engine.SortOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.Paths
 
 sealed interface Screen {
@@ -33,12 +40,25 @@ sealed interface Screen {
     data class Folder(val path: String) : Screen
     data class Media(val category: Category) : Screen
     data object Bin : Screen
+    data object Analyzer : Screen
+    data object Cleaner : Screen
+    data object Bookmarks : Screen
+    data object Apps : Screen
+
+    /** [root] is null when searching every drive. */
+    data class Search(val root: String?) : Screen
 }
 
 sealed interface Content {
     data object Loading : Content
     data class Ready(val items: List<FileEntry>) : Content
     data class Failed(val reason: String) : Content
+}
+
+/** One open location with its own way back. */
+class Tab(val id: Int, start: Screen) {
+    val stack = mutableStateListOf(start)
+    var query by mutableStateOf("")
 }
 
 data class HomeData(
@@ -56,7 +76,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as App
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    val stack = mutableStateListOf<Screen>(Screen.Home)
+    val tabs = mutableStateListOf(Tab(0, Screen.Home))
+    var current by mutableStateOf(0)
+        private set
+    private var nextTabId = 1
+    val tab: Tab get() = tabs[current]
+    private val stack get() = tab.stack
     val screen: Screen get() = stack.last()
 
     var hasAccess by mutableStateOf(Environment.isExternalStorageManager())
@@ -85,6 +110,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var gridView by mutableStateOf(prefs.getBoolean("grid", true))
         private set
 
+    val query: String get() = tab.query
+    var searching by mutableStateOf(false)
+        private set
+
+    var bookmarks by mutableStateOf(prefs.getString("bookmarks", "").orEmpty().split('\n').filter { it.isNotEmpty() })
+        private set
+    var showNewFiles by mutableStateOf(prefs.getBoolean("newFiles", true))
+        private set
+    var sizes by mutableStateOf<Map<Category, Long>?>(null)
+        private set
+    var junk by mutableStateOf<JunkReport?>(null)
+        private set
+    var apps by mutableStateOf<List<AppItem>?>(null)
+        private set
+
     /** Selected paths. A state map, so toggling one row redraws only that row. */
     val selected = mutableStateMapOf<String, FileEntry>()
     val messages = Channel<Message>(Channel.BUFFERED)
@@ -94,8 +134,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Navigation
 
+    /** Home is a fixed tab, so anything opened from it gets a tab of its own. */
     fun open(target: Screen) {
-        stack.add(target)
+        if (screen == Screen.Home) goTo(target) else {
+            stack.add(target)
+            show()
+        }
+    }
+
+    /** Shows [target] at the start of a tab, reusing the tab that began there. */
+    fun goTo(target: Screen) {
+        val i = tabs.indexOfFirst { it.stack.first() == target }
+        if (i < 0) {
+            openInNewTab(target)
+            return
+        }
+        current = i
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        show()
+    }
+
+    fun openInNewTab(target: Screen) {
+        tabs.add(Tab(nextTabId++, target))
+        current = tabs.lastIndex
+        show()
+    }
+
+    fun switchTo(index: Int) {
+        if (index == current || index !in tabs.indices) return
+        current = index
+        show()
+    }
+
+    fun closeTab() {
+        if (current == 0) return
+        val closing = current
+        current = closing - 1
+        tabs.removeAt(closing)
         show()
     }
 
@@ -112,6 +187,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else if (stack.size > 1) {
             stack.removeAt(stack.lastIndex)
             show()
+        } else {
+            switchTo(0)
         }
     }
 
@@ -120,7 +197,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         content = Content.Loading
         binItems = null
         binSize = null
+        junk = null
+        searching = false
         refresh()
+    }
+
+    fun startSearch() {
+        val target = Screen.Search((screen as? Screen.Folder)?.path)
+        open(target)
+        search("")
+    }
+
+    fun search(text: String) {
+        tab.query = text
+        refresh(typing = true)
+    }
+
+    /** Fills the list while the search is still running. */
+    private suspend fun runSearch(target: Screen.Search, typing: Boolean) {
+        val wanted = query.trim()
+        if (wanted.isEmpty()) {
+            searching = false
+            content = Content.Ready(emptyList())
+            return
+        }
+        searching = true
+        if (typing) delay(TYPING_PAUSE_MS)
+        val found = ArrayList<FileEntry>()
+        withContext(Dispatchers.IO) {
+            val context = currentCoroutineContext()
+            val roots = target.root?.let { listOf(it) } ?: app.drives.list().map { it.path }
+            var shown = 0L
+            Search.run(roots.map { Paths.get(it) }, wanted, showHidden, { context.isActive && found.size < MAX_RESULTS }) {
+                found.add(it)
+                val now = SystemClock.elapsedRealtime()
+                if (now - shown > SHOW_EVERY_MS) {
+                    shown = now
+                    val soFar = Content.Ready(ArrayList(found))
+                    viewModelScope.launch { if (context.isActive && screen == target) content = soFar }
+                }
+            }
+        }
+        content = Content.Ready(found)
+        searching = false
+        keepExistingSelection(found)
+    }
+
+    private fun keepExistingSelection(items: List<FileEntry>) {
+        if (selected.isEmpty()) return
+        val present = items.mapTo(HashSet()) { it.path }
+        selected.keys.filterNot { it in present }.forEach(selected::remove)
     }
 
     fun onResume() {
@@ -128,7 +254,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (hasAccess) refresh()
     }
 
-    fun refresh() {
+    fun refresh() = refresh(typing = false)
+
+    private fun refresh(typing: Boolean) {
         loading?.cancel()
         val target = screen
         loading = viewModelScope.launch {
@@ -146,12 +274,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     binItems = items
                     binSize = measure(items.map { it.entry }).first
                 }
+                is Screen.Search -> runSearch(target, typing)
+                Screen.Bookmarks -> {}
+                Screen.Apps -> apps = withContext(Dispatchers.IO) { installedApps(app) }
+                Screen.Analyzer -> {
+                    val (perKind, largest) = withContext(Dispatchers.IO) {
+                        Category.entries.associateWith { app.media.size(it) } to app.media.largest(LARGEST)
+                    }
+                    keepExistingSelection(largest)
+                    content = Content.Ready(largest)
+                    sizes = perKind
+                }
+                Screen.Cleaner -> {
+                    val (found, bin) = withContext(Dispatchers.IO) {
+                        val context = currentCoroutineContext()
+                        app.junk.scan(app.drives.list().map { Paths.get(it.path) }) { context.isActive } to app.bin.list()
+                    }
+                    binItems = bin
+                    binSize = measure(bin.map { it.entry }).first
+                    junk = found
+                }
                 is Screen.Folder, is Screen.Media -> {
                     val result = withContext(Dispatchers.IO) { load(target) }
-                    if (result is Content.Ready && selected.isNotEmpty()) {
-                        val present = result.items.mapTo(HashSet()) { it.path }
-                        selected.keys.filterNot { it in present }.forEach(selected::remove)
-                    }
+                    if (result is Content.Ready) keepExistingSelection(result.items)
                     content = result
                 }
             }
@@ -185,17 +330,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit { putBoolean("grid", gridView) }
     }
 
-    /** From the side menu: the target opens directly above Home. */
-    fun goTo(target: Screen) {
-        while (stack.size > 1) stack.removeAt(stack.lastIndex)
-        if (target != Screen.Home) stack.add(target)
-        show()
-    }
-
     fun toggleHidden() {
         showHidden = !showHidden
         prefs.edit { putBoolean("hidden", showHidden) }
         refresh()
+    }
+
+    fun toggleBookmark(path: String) {
+        bookmarks = if (path in bookmarks) bookmarks - path else bookmarks + path
+        prefs.edit { putString("bookmarks", bookmarks.joinToString("\n")) }
+    }
+
+    fun toggleNewFiles() {
+        showNewFiles = !showNewFiles
+        prefs.edit { putBoolean("newFiles", showNewFiles) }
     }
 
     // Selection
@@ -248,10 +396,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteForever(items: List<BinItem>) =
         run("Deleting ${items(items.size)}", "deleted") { app.bin.deleteForever(items, it) }
 
+    /** Deletes what was ticked in the cleaner, for good, so the space is really freed. */
+    fun clean(ticked: List<FileEntry>, withBin: Boolean) {
+        val (folders, files) = ticked.partition { it.isDirectory }
+        val bin = if (withBin) binItems.orEmpty() else emptyList()
+        run("Cleaning ${items(ticked.size + bin.size)}", "removed") { job ->
+            val results = listOf(
+                app.ops.delete(files.map { Paths.get(it.path) }, job),
+                app.junk.removeEmpty(folders.map { Paths.get(it.path) }, job),
+                app.bin.deleteForever(bin, job),
+            )
+            OpResult(results.sumOf { it.done }, 0, results.flatMap { it.failures }, results.any { it.cancelled })
+        }
+    }
+
     fun cancelOperation() = app.operations.cancel()
 
     private fun run(title: String, verb: String, undo: (() -> Unit)? = null, work: (Job) -> OpResult) {
         app.operations.start(title, work) { result ->
+            app.media.update(result.outputs)
             withContext(Dispatchers.Main) {
                 refresh()
                 if (result.failures.isNotEmpty()) failures = result.failures
@@ -267,13 +430,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rename(entry: FileEntry, name: String) = quick {
-        app.ops.rename(Paths.get(entry.path), name)
+        app.media.update(listOf(app.ops.rename(Paths.get(entry.path), name).toString()))
         null
     }
 
-    fun createFolder(name: String) = quick {
-        app.ops.createFolder(Paths.get((screen as Screen.Folder).path), name)
-        null
+    fun createFolder(name: String) = create { app.ops.createFolder(it, name) }
+
+    fun createFile(name: String) = create { app.ops.createFile(it, name) }
+
+    /** The folder is fixed here, on the main thread: the user may move on before the work runs. */
+    private fun create(make: (Path) -> Unit) {
+        val dir = Paths.get((screen as? Screen.Folder)?.path ?: return)
+        quick {
+            make(dir)
+            null
+        }
     }
 
     /** Hiding is the Android convention: a leading dot. Gallery and other apps then skip it too. */
@@ -282,7 +453,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         for (e in entries) {
             val name = if (hide) "." + e.name else e.name.trimStart('.')
             if (e.isHidden == hide || name.isEmpty()) continue
-            app.ops.rename(Paths.get(e.path), name)
+            app.media.update(listOf(e.path, app.ops.rename(Paths.get(e.path), name).toString()))
             changed++
         }
         "${items(changed)} ${if (hide) "hidden" else "no longer hidden"}"
@@ -296,6 +467,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     step()
                 } catch (e: IOException) {
                     FileOps.describe(e)
+                } catch (_: SecurityException) {
+                    "Android doesn't allow access here"
                 }
             }
             refresh()
@@ -327,6 +500,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         private const val RECENT = 8
+        private const val LARGEST = 50
+        private const val TYPING_PAUSE_MS = 250L
+        private const val SHOW_EVERY_MS = 200L
+        private const val MAX_RESULTS = 5000
 
         fun items(n: Int) = if (n == 1) "1 item" else "$n items"
     }

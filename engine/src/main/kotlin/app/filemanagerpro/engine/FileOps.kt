@@ -3,6 +3,7 @@ package app.filemanagerpro.engine
 import java.io.IOException
 import java.nio.file.AccessDeniedException
 import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.DirectoryIteratorException
 import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
@@ -88,6 +89,7 @@ class FileOps(private val journal: TempJournal, private val io: DeviceIo = Devic
         var bytesDone = 0L
         var bytesTotal = 0L
         val failures = ArrayList<Failure>()
+        val outputs = ArrayList<String>()
 
         fun guarded(body: Run.() -> Unit): OpResult {
             var cancelled = false
@@ -98,7 +100,7 @@ class FileOps(private val journal: TempJournal, private val io: DeviceIo = Devic
             } catch (e: IOException) {
                 failures.add(Failure("", describe(e)))
             }
-            return OpResult(done, skipped, failures, cancelled)
+            return OpResult(done, skipped, failures, cancelled, outputs)
         }
 
         fun report(p: Path) {
@@ -141,6 +143,7 @@ class FileOps(private val journal: TempJournal, private val io: DeviceIo = Devic
             attempt(src) {
                 try {
                     io.rename(src, target)
+                    outputs.add(target.toString())
                     done++
                 } catch (_: AtomicMoveNotSupportedException) {
                     handled = false
@@ -189,6 +192,7 @@ class FileOps(private val journal: TempJournal, private val io: DeviceIo = Devic
             if (move) {
                 try {
                     io.rename(src, target)
+                    outputs.add(target.toString())
                     done++
                     return true
                 } catch (_: AtomicMoveNotSupportedException) {
@@ -256,7 +260,9 @@ class FileOps(private val journal: TempJournal, private val io: DeviceIo = Devic
                 }
                 runCatching { Files.setLastModifiedTime(temp, Files.getLastModifiedTime(src)) }
                 val takenMeanwhile = !replace && Files.exists(target, NOFOLLOW_LINKS)
-                io.rename(temp, if (takenMeanwhile) Names.free(target.parent, target.fileName.toString(), false) else target)
+                val final = if (takenMeanwhile) Names.free(target.parent, target.fileName.toString(), false) else target
+                io.rename(temp, final)
+                outputs.add(final.toString())
             } catch (e: IOException) {
                 bytesDone = startBytes
                 throw if (isFull(e)) NoSpaceException() else e
@@ -291,7 +297,13 @@ class FileOps(private val journal: TempJournal, private val io: DeviceIo = Devic
 
         private fun children(dir: Path): List<Path>? {
             var out: List<Path>? = null
-            attempt(dir) { out = Files.newDirectoryStream(dir).use { it.toList() } }
+            attempt(dir) {
+                try {
+                    out = Files.newDirectoryStream(dir).use { it.toList() }
+                } catch (e: DirectoryIteratorException) {
+                    throw e.cause ?: IOException("The storage couldn't be read")
+                }
+            }
             return out
         }
     }
@@ -310,6 +322,7 @@ class FileOps(private val journal: TempJournal, private val io: DeviceIo = Devic
             isFull(e) -> "Not enough free space"
             e is NoSuchFileException -> "The file is no longer there"
             e is AccessDeniedException -> NO_ACCESS
+            e is AtomicMoveNotSupportedException -> "This place doesn't support the recycle bin"
             e is FileAlreadyExistsException -> "A file with this name already exists"
             else -> e.message ?: "The storage couldn't be read or written"
         }

@@ -26,6 +26,8 @@ data class OpResult(
     val skipped: Int,
     val failures: List<Failure>,
     val cancelled: Boolean,
+    /** Where files ended up, so Android's file index can be told about them. */
+    val outputs: List<String> = emptyList(),
 )
 
 class CancelledException : RuntimeException()
@@ -68,6 +70,9 @@ internal const val PART_SUFFIX = ".part"
 class TempJournal(private val file: File) {
     private val active = HashSet<String>()
 
+    /** Leftovers on a drive that isn't connected right now. They are removed once it is back. */
+    private val waiting = HashSet<String>()
+
     @Synchronized
     fun add(p: Path) {
         active.add(p.toString())
@@ -78,7 +83,7 @@ class TempJournal(private val file: File) {
     @Synchronized
     fun remove(p: Path) {
         active.remove(p.toString())
-        if (active.isEmpty()) file.delete()
+        if (active.isEmpty()) save()
     }
 
     /** Call once at startup, before any operation. */
@@ -88,9 +93,14 @@ class TempJournal(private val file: File) {
         var removed = 0
         for (line in file.readLines()) {
             val f = File(line)
-            if (f.name.startsWith(INTERNAL_PREFIX) && f.name.endsWith(PART_SUFFIX) && f.delete()) removed++
+            if (!f.name.startsWith(INTERNAL_PREFIX) || !f.name.endsWith(PART_SUFFIX)) continue
+            if (f.delete()) removed++ else if (f.exists() || f.parentFile?.exists() != true) waiting.add(line)
         }
-        file.delete()
+        save()
         return removed
+    }
+
+    private fun save() {
+        if (waiting.isEmpty()) file.delete() else file.writeText(waiting.joinToString("") { it + "\n" })
     }
 }

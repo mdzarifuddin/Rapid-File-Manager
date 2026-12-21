@@ -92,7 +92,9 @@ class EngineTest {
     fun moveAcrossDrives() {
         a.resolve("d/x").put("1")
         a.resolve("d/e/y").put("2")
-        ops.move(listOf(a.resolve("d")), b, Job()).ok()
+        val r = ops.move(listOf(a.resolve("d")), b, Job())
+        r.ok()
+        assertEquals(setOf(b.resolve("d/x").toString(), b.resolve("d/e/y").toString()), r.outputs.toSet())
         assertFalse(a.resolve("d").present)
         assertEquals("1", b.resolve("d/x").text)
         assertEquals("2", b.resolve("d/e/y").text)
@@ -226,6 +228,56 @@ class EngineTest {
     }
 
     @Test
+    fun leftoversOnARemovedDriveAreCleanedWhenItReturns() {
+        val file = tmp.root.toPath().resolve("j").toFile()
+        val card = tmp.root.toPath().resolve("card")
+        val part = card.resolve(".fmp-1.part")
+        TempJournal(file).add(part)
+        val journal = TempJournal(file)
+        assertEquals(0, journal.cleanUp())
+        // Other work in between must not forget it.
+        val other = b.resolve(".fmp-2.part")
+        journal.add(other)
+        journal.remove(other)
+        part.put("half")
+        assertEquals(1, TempJournal(file).cleanUp())
+        assertFalse(part.present)
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun cleanerListsOnlyRealJunk() {
+        val junkFiles = listOf(a.resolve("Download/old.tmp").put("1"), a.resolve("app.log").put("1"))
+        a.resolve("Download/setup.apk").put("1")
+        a.resolve("Documents/thesis.docx").put("1")
+        a.resolve("Android/data/x/cache.tmp").put("1")
+        a.resolve(".marker/x.tmp").put("1")
+        Files.createDirectories(a.resolve("Music"))
+        Files.createDirectories(a.resolve("Pictures/Old/deep/deeper"))
+        Files.createDirectories(a.resolve("Documents/Empty"))
+        val later = Junk { System.currentTimeMillis() + 2L * 24 * 60 * 60 * 1000 }
+        val r = later.scan(listOf(a)) { true }
+        assertEquals(junkFiles.map { it.toString() }.toSet(), r.temporary.map { it.path }.toSet())
+        assertEquals(listOf("setup.apk"), r.installers.map { it.name })
+        assertEquals(setOf("Old", "Empty"), r.emptyFolders.map { it.name }.toSet())
+        // Fresh files may still be in use.
+        val fresh = Junk().scan(listOf(a)) { true }
+        assertTrue(fresh.temporary.isEmpty() && fresh.emptyFolders.isEmpty())
+    }
+
+    @Test
+    fun cleanerKeepsAFolderThatGotAFileAfterTheScan() {
+        val gone = Files.createDirectories(a.resolve("p/gone/inner")).parent
+        val used = Files.createDirectories(a.resolve("p/used/inner")).parent
+        val file = used.resolve("inner/new.txt").put("important")
+        val r = Junk().removeEmpty(listOf(gone, used), Job())
+        assertEquals(1, r.done)
+        assertEquals(1, r.failures.size)
+        assertFalse(gone.present)
+        assertEquals("important", file.text)
+    }
+
+    @Test
     fun renameRules() {
         val f = a.resolve("x.txt").put("1")
         a.resolve("y.txt").put("2")
@@ -299,6 +351,28 @@ class EngineTest {
         val items = Listing.list(a, false)
         assertEquals(listOf("z", "file1", "File2", "file10"), Listing.sort(items, SortOrder()).map { it.name })
         assertEquals(listOf("z", "file10", "File2", "file1"), Listing.sort(items, SortOrder(SortKey.NAME, true)).map { it.name })
+    }
+
+    @Test
+    fun searchFindsNestedNamesAndSkipsHiddenAndBin() {
+        a.resolve("x/y/Rent 2026.pdf").put("1")
+        a.resolve("rent.txt").put("1")
+        a.resolve(".secret/rent.txt").put("1")
+        a.resolve("নোট/ভাড়া.txt").put("1")
+        bin.put(listOf(a.resolve("old rent").put("1")), Job()).ok()
+        fun find(q: String, hidden: Boolean = false) =
+            buildList { Search.run(listOf(a), q, hidden, { true }) { add(it.name) } }
+        assertEquals(listOf("rent.txt", "Rent 2026.pdf"), find("RENT"))
+        assertEquals(3, find("rent", hidden = true).size)
+        assertEquals(listOf("ভাড়া.txt"), find("ভাড়া"))
+    }
+
+    @Test
+    fun searchStopsWhenAsked() {
+        repeat(50) { a.resolve("f$it").put("") }
+        var found = 0
+        Search.run(listOf(a), "f", false, { found < 3 }) { found++ }
+        assertEquals(3, found)
     }
 
     @Test

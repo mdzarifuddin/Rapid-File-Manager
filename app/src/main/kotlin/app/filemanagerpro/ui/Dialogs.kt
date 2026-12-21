@@ -49,12 +49,14 @@ fun NameDialog(
     keepExtension: Boolean,
     taken: Set<String>,
     onDismiss: () -> Unit,
+    renaming: Boolean = false,
     onDone: (String) -> Unit,
 ) {
     val end = if (keepExtension) initial.lastIndexOf('.').takeIf { it > 0 } ?: initial.length else initial.length
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, end))) }
     val name = value.text.trim()
-    val exists = !name.equals(initial, ignoreCase = true) && name.lowercase() in taken
+    val isOwnName = renaming && name.equals(initial, ignoreCase = true)
+    val exists = !isOwnName && name.lowercase() in taken
     val problem = if (exists) "This name is already used here" else Names.problem(name)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }

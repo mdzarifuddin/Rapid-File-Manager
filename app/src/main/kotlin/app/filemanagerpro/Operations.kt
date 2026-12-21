@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import app.filemanagerpro.engine.Conflict
 import app.filemanagerpro.engine.ConflictChoice
+import app.filemanagerpro.engine.Failure
 import app.filemanagerpro.engine.Job
 import app.filemanagerpro.engine.OpResult
 import app.filemanagerpro.engine.Progress
@@ -114,6 +115,9 @@ class Operations(private val context: Context, cleanUp: () -> Unit) {
         }
         try {
             return work(job)
+        } catch (e: RuntimeException) {
+            // Report the unexpected instead of closing the app. Originals are only removed after a verified copy.
+            return OpResult(0, 0, listOf(Failure("", "Something went wrong: ${e.message ?: e.javaClass.simpleName}")), job.isCancelled)
         } finally {
             service.cancel()
             current = null

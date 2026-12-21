@@ -22,6 +22,33 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import app.filemanagerpro.MainViewModel
+import app.filemanagerpro.Screen
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -159,5 +186,114 @@ fun Notice(title: String, text: String?, action: String? = null, onAction: () ->
             )
         }
         if (action != null) TextButton(onAction, Modifier.padding(top = 8.dp)) { Text(action) }
+    }
+}
+
+/** The search box inside the dark top bar. */
+@Composable
+fun SearchField(query: String, onChange: (String) -> Unit) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Coming back from a result keeps the keyboard down.
+    LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
+    BasicTextField(
+        value = query,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        textStyle = MaterialTheme.typography.titleLarge.copy(color = Frame.text, fontWeight = FontWeight.Normal),
+        singleLine = true,
+        cursorBrush = SolidColor(Frame.text),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+        decorationBox = { field ->
+            Box {
+                if (query.isEmpty()) Text("Search files", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Normal, color = Frame.quiet)
+                field()
+            }
+        },
+    )
+}
+
+/** Open tabs: the current one as a labelled pill, the others as small symbols beside it. */
+@Composable
+fun TabStrip(tabs: List<Pair<String, Int>>, current: Int, onSwitch: (Int) -> Unit, onClose: () -> Unit) {
+    val state = rememberLazyListState()
+    LaunchedEffect(current, tabs.size) { state.animateScrollToItem((current - 1).coerceAtLeast(0)) }
+    LazyRow(state = state, verticalAlignment = Alignment.CenterVertically) {
+        itemsIndexed(tabs) { i, (label, icon) ->
+            if (i == current) {
+                Pill(label, icon, if (i == 0) null else onClose)
+            } else {
+                IconButton({ onSwitch(i) }, Modifier.size(40.dp)) {
+                    Icon(painterResource(icon), "Switch to $label", Modifier.size(20.dp), Frame.quiet)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Pill(label: String, icon: Int, onClose: (() -> Unit)?) {
+    Row(
+        Modifier.clip(CircleShape).background(Frame.pill).padding(start = 12.dp, end = if (onClose == null) 16.dp else 0.dp).height(40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(20.dp), Frame.text)
+        Text(
+            label,
+            Modifier.padding(start = 8.dp).widthIn(max = 130.dp),
+            style = MaterialTheme.typography.titleMedium,
+            color = Frame.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (onClose != null) {
+            IconButton(onClose, Modifier.size(40.dp)) { Icon(painterResource(R.drawable.ic_close), "Close tab", Modifier.size(18.dp), Frame.quiet) }
+        }
+    }
+}
+
+/** A sideways swipe moves one tab over: [onSwipe] gets +1 or -1. */
+fun Modifier.swipeTabs(enabled: Boolean, onSwipe: (Int) -> Unit): Modifier = composed {
+    val action by rememberUpdatedState(onSwipe)
+    if (!enabled) return@composed Modifier
+    pointerInput(Unit) {
+        var moved = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { moved = 0f },
+            onDragEnd = { if (abs(moved) > 72.dp.toPx()) action(if (moved < 0) 1 else -1) },
+        ) { change, amount ->
+            change.consume()
+            moved += amount
+        }
+    }
+}
+
+/** Everything you can do with the open folder. */
+@Composable
+fun FolderMenu(vm: MainViewModel, onNewFolder: () -> Unit, onNewFile: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var sorting by remember { mutableStateOf(false) }
+    Box {
+        SymbolButton(R.drawable.ic_more_vert, "More options") { open = true }
+        DropdownMenu(open, { open = false }) {
+            if (vm.screen is Screen.Folder) {
+                MenuRow("New folder", R.drawable.ic_create_new_folder) { open = false; onNewFolder() }
+                MenuRow("New text file", R.drawable.ic_draft) { open = false; onNewFile() }
+            }
+            (vm.screen as? Screen.Folder)?.let { folder ->
+                MenuRow(if (folder.path in vm.bookmarks) "Remove bookmark" else "Add bookmark", R.drawable.ic_bookmark) {
+                    open = false
+                    vm.toggleBookmark(folder.path)
+                }
+            }
+            MenuRow("Sort by", R.drawable.ic_sort) { open = false; sorting = true }
+            MenuRow(
+                if (vm.gridView) "View as list" else "View as grid",
+                if (vm.gridView) R.drawable.ic_view_list else R.drawable.ic_grid_view,
+            ) { open = false; vm.toggleView() }
+            MenuRow("Refresh", R.drawable.ic_refresh) { open = false; vm.refresh() }
+        }
+        SortMenu(sorting, vm.order, { sorting = false }, vm::sortBy)
     }
 }

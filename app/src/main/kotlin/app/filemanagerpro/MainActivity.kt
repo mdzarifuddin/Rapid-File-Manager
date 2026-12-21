@@ -53,38 +53,46 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.filemanagerpro.engine.BinItem
 import app.filemanagerpro.engine.FileEntry
+import app.filemanagerpro.ui.AnalyzerScreen
+import app.filemanagerpro.ui.AppLogo
 import app.filemanagerpro.ui.AppTheme
+import app.filemanagerpro.ui.AppsScreen
+import app.filemanagerpro.ui.BookmarksScreen
+import app.filemanagerpro.ui.CleanerScreen
 import app.filemanagerpro.ui.BrowserScreen
 import app.filemanagerpro.ui.ConfirmDeleteDialog
 import app.filemanagerpro.ui.ConflictDialog
 import app.filemanagerpro.ui.DetailsDialog
 import app.filemanagerpro.ui.FailuresDialog
 import app.filemanagerpro.ui.FileRow
-import app.filemanagerpro.ui.FolderBar
+import app.filemanagerpro.ui.FolderMenu
 import app.filemanagerpro.ui.Frame
 import app.filemanagerpro.ui.HomeScreen
 import app.filemanagerpro.ui.NameDialog
 import app.filemanagerpro.ui.Notice
 import app.filemanagerpro.ui.OperationBar
 import app.filemanagerpro.ui.PasteBar
+import app.filemanagerpro.ui.SearchField
 import app.filemanagerpro.ui.SelectionBar
 import app.filemanagerpro.ui.SideMenu
 import app.filemanagerpro.ui.SlowLoading
 import app.filemanagerpro.ui.SymbolButton
+import app.filemanagerpro.ui.TabStrip
 import app.filemanagerpro.ui.bytes
 import app.filemanagerpro.ui.day
+import app.filemanagerpro.ui.swipeTabs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
 private sealed interface Dialog {
     data object NewFolder : Dialog
+    data object NewFile : Dialog
     data class Rename(val entry: FileEntry) : Dialog
     data class Details(val entries: List<FileEntry>) : Dialog
     data class Bin(val item: BinItem) : Dialog
@@ -111,7 +119,8 @@ class MainActivity : ComponentActivity() {
     private fun Welcome() {
         Scaffold(topBar = { Box(Modifier.fillMaxWidth().background(Frame.bar).statusBarsPadding()) }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(24.dp)) {
-                Text("File Manager Pro", Modifier.padding(top = 48.dp), style = MaterialTheme.typography.headlineSmall)
+                Box(Modifier.padding(top = 40.dp)) { AppLogo(76.dp) }
+                Text("File Manager Pro", Modifier.padding(top = 20.dp), style = MaterialTheme.typography.headlineSmall)
                 Text(
                     "To show and manage your files, the app needs access to all files on this phone. Your files stay on the phone.",
                     Modifier.padding(top = 12.dp, bottom = 24.dp),
@@ -143,7 +152,7 @@ class MainActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val selecting = vm.selected.isNotEmpty()
 
-        BackHandler(selecting || vm.stack.size > 1, vm::back)
+        BackHandler(selecting || vm.current > 0, vm::back)
         BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
         LaunchedEffect(Unit) {
             for (m in vm.messages) {
@@ -151,9 +160,10 @@ class MainActivity : ComponentActivity() {
                 if (result == SnackbarResult.ActionPerformed) m.undo?.invoke()
             }
         }
-        LaunchedEffect(op != null) {
-            // Only a long operation needs a notification, so don't ask before one happens.
-            if (op != null) {
+        val isWorking = op != null && op?.question == null
+        LaunchedEffect(isWorking) {
+            // Only a long operation needs a notification. Never cover our own question with Android's.
+            if (isWorking) {
                 delay(1500)
                 maybeAskNotifications()
             }
@@ -161,7 +171,8 @@ class MainActivity : ComponentActivity() {
 
         ModalNavigationDrawer(
             drawerState = drawer,
-            gesturesEnabled = !selecting,
+            // Sideways swipes switch tabs; the menu opens with its button.
+            gesturesEnabled = drawer.isOpen,
             drawerContent = {
                 SideMenu(vm.home, screen, vm.showHidden, { scope.launch { drawer.close() }; vm.toggleHidden() }) {
                     scope.launch { drawer.close() }
@@ -173,20 +184,25 @@ class MainActivity : ComponentActivity() {
                 topBar = {
                     TopAppBar(
                         title = {
-                            Text(
-                                if (selecting) "${vm.selected.size} selected" else title(screen),
-                                maxLines = 1,
-                                overflow = TextOverflow.MiddleEllipsis,
-                                style = MaterialTheme.typography.titleLarge,
-                            )
+                            if (screen is Screen.Search && !selecting) SearchField(vm.query, vm::search)
+                            else if (selecting) Text("${vm.selected.size} selected", style = MaterialTheme.typography.titleLarge)
+                            else TabStrip(vm.tabs.map { title(it.stack.last()) to icon(it.stack.last()) }, vm.current, vm::switchTo, vm::closeTab)
                         },
                         navigationIcon = {
                             if (selecting) SymbolButton(R.drawable.ic_close, "Clear selection", vm::back)
+                            else if (screen is Screen.Search) SymbolButton(R.drawable.ic_arrow_back, "Back", vm::back)
                             else SymbolButton(R.drawable.ic_menu, "Menu") { scope.launch { drawer.open() } }
                         },
                         actions = {
                             when {
                                 selecting -> SymbolButton(R.drawable.ic_select_all, "Select all", vm::toggleAll)
+                                screen == Screen.Home -> SymbolButton(R.drawable.ic_search, "Search", vm::startSearch)
+                                screen is Screen.Folder || screen is Screen.Media -> {
+                                    if (screen is Screen.Folder) SymbolButton(R.drawable.ic_search, "Search", vm::startSearch)
+                                    FolderMenu(vm, { dialog = Dialog.NewFolder }, { dialog = Dialog.NewFile })
+                                }
+                                screen is Screen.Search && vm.query.isNotEmpty() ->
+                                    SymbolButton(R.drawable.ic_close, "Clear search") { vm.search("") }
                                 screen == Screen.Bin && !vm.binItems.isNullOrEmpty() ->
                                     TextButton({ dialog = Dialog.Purge(vm.binItems.orEmpty()) }) { Text("Empty bin", color = Frame.text) }
                             }
@@ -194,7 +210,7 @@ class MainActivity : ComponentActivity() {
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Frame.bar,
                             scrolledContainerColor = Frame.bar,
-                            navigationIconContentColor = Frame.accent,
+                            navigationIconContentColor = Frame.text,
                             titleContentColor = Frame.text,
                             actionIconContentColor = Frame.text,
                         ),
@@ -208,21 +224,27 @@ class MainActivity : ComponentActivity() {
                             vm,
                             onRename = { dialog = Dialog.Rename(vm.selected.values.first()) },
                             onDetails = { dialog = Dialog.Details(vm.selected.values.toList()) },
+                            onNewTab = { vm.openInNewTab(Screen.Folder(vm.selected.keys.first())) },
                             onShare = { share(vm.selected.values.toList()) },
                         )
                         running != null -> OperationBar(running, vm::cancelOperation)
                         clip != null && screen is Screen.Folder -> PasteBar(clip, vm::clearClipboard, vm::paste)
-                        screen is Screen.Folder || screen is Screen.Media -> FolderBar(vm) { dialog = Dialog.NewFolder }
                     }
                 },
                 snackbarHost = { SnackbarHost(snackbar) },
             ) { padding ->
                 // Remembers the scroll position of every folder on the way back.
-                savedScroll.SaveableStateProvider("${vm.stack.size}:$screen") {
-                    when (screen) {
-                        Screen.Home -> HomeScreen(vm.home, padding, vm::open, ::openFile)
-                        Screen.Bin -> BinScreen(padding) { dialog = Dialog.Bin(it) }
-                        else -> BrowserScreen(vm, padding, ::openFile)
+                savedScroll.SaveableStateProvider("${vm.tab.id}:${vm.tab.stack.size}:$screen") {
+                    Box(Modifier.fillMaxSize().swipeTabs(!selecting) { vm.switchTo(vm.current + it) }) {
+                        when (screen) {
+                            Screen.Home -> HomeScreen(vm, padding, { scope.launch { drawer.open() } }, ::openFile)
+                            Screen.Analyzer -> AnalyzerScreen(vm, padding, ::openFile)
+                            Screen.Cleaner -> CleanerScreen(vm, padding)
+                            Screen.Bookmarks -> BookmarksScreen(vm, padding)
+                            Screen.Apps -> AppsScreen(vm, padding)
+                            Screen.Bin -> BinScreen(padding) { dialog = Dialog.Bin(it) }
+                            else -> BrowserScreen(vm, padding, ::openFile)
+                        }
                     }
                 }
             }
@@ -233,10 +255,26 @@ class MainActivity : ComponentActivity() {
         if (vm.failures.isNotEmpty()) FailuresDialog(vm.failures) { vm.failures = emptyList() }
     }
 
+    private fun icon(screen: Screen): Int = when (screen) {
+        Screen.Home -> R.drawable.ic_home_fill
+        Screen.Bin -> R.drawable.ic_delete
+        Screen.Analyzer -> R.drawable.ic_pie_chart
+        Screen.Cleaner -> R.drawable.ic_cleaning_services
+        Screen.Bookmarks -> R.drawable.ic_bookmark
+        Screen.Apps -> R.drawable.ic_android
+        is Screen.Media -> screen.category.icon
+        else -> if (vm.home?.drives?.any { it.path == (screen as? Screen.Folder)?.path } == true) R.drawable.ic_smartphone else R.drawable.ic_folder_fill
+    }
+
     private fun title(screen: Screen): String = when (screen) {
-        Screen.Home -> "File Manager Pro"
+        Screen.Home -> "Home"
         Screen.Bin -> "Recycle bin"
+        Screen.Analyzer -> "Space Analyzer"
+        Screen.Cleaner -> "Cleaner"
+        Screen.Bookmarks -> "Bookmarks"
+        Screen.Apps -> "Apps"
         is Screen.Media -> screen.category.label
+        is Screen.Search -> "Search"
         is Screen.Folder -> vm.home?.drives?.firstOrNull { it.path == screen.path }?.name ?: screen.path.substringAfterLast('/')
     }
 
@@ -271,7 +309,8 @@ class MainActivity : ComponentActivity() {
         }
         when (dialog) {
             Dialog.NewFolder -> NameDialog("New folder", "Create", "", false, taken, close) { close(); vm.createFolder(it) }
-            is Dialog.Rename -> NameDialog("Rename", "Rename", dialog.entry.name, !dialog.entry.isDirectory, taken, close) {
+            Dialog.NewFile -> NameDialog("New text file", "Create", "New file.txt", true, taken, close) { close(); vm.createFile(it) }
+            is Dialog.Rename -> NameDialog("Rename", "Rename", dialog.entry.name, !dialog.entry.isDirectory, taken, close, renaming = true) {
                 close()
                 vm.rename(dialog.entry, it)
             }
@@ -315,12 +354,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun share(entries: List<FileEntry>) {
+        if (entries.any { it.isDirectory }) {
+            vm.messages.trySend(Message("Folders can't be shared. Open the folder and select its files"))
+            return
+        }
         if (entries.size > MAX_SHARE) {
             vm.messages.trySend(Message("You can share up to $MAX_SHARE files at once"))
             return
         }
         val uris = entries.map { uriOf(it.path) }
-        val type = entries.map(::mimeOf).distinct().singleOrNull() ?: "*/*"
+        // "image/*" for a mix of pictures, so that apps which only take pictures are offered too.
+        val types = entries.map(::mimeOf).distinct()
+        val type = types.singleOrNull() ?: types.map { it.substringBefore('/') }.distinct().singleOrNull()?.let { "$it/*" } ?: "*/*"
         val intent = if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
         } else {

@@ -3,6 +3,9 @@ package app.filemanagerpro
 import android.app.usage.StorageStatsManager
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.media.MediaScannerConnection
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
@@ -63,21 +66,55 @@ enum class Category(val label: String, val icon: Int, val where: String) {
     APKS("APKs", R.drawable.ic_android, "${FileColumns.DISPLAY_NAME} LIKE '%.apk'"),
 }
 
+data class AppItem(val packageName: String, val label: String, val size: Long, val isSystem: Boolean)
+
+/** Apps that have an icon in the launcher. */
+fun installedApps(context: Context): List<AppItem> {
+    val pm = context.packageManager
+    val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    return pm.queryIntentActivities(launcher, 0)
+        .map { it.activityInfo.applicationInfo }
+        .distinctBy { it.packageName }
+        .map { info ->
+            val files = listOfNotNull(info.sourceDir) + info.splitSourceDirs.orEmpty()
+            AppItem(info.packageName, info.loadLabel(pm).toString(), files.sumOf { File(it).length() }, info.flags and ApplicationInfo.FLAG_SYSTEM != 0)
+        }
+        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+}
+
 /** Android's own media index: instant answers for categories and recent files, no scanning. */
 class MediaIndex(private val context: Context) {
     private val uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
 
+    /** Tells Android about files we created or moved; otherwise their size stays unknown to every app. */
+    fun update(paths: List<String>) {
+        if (paths.isNotEmpty()) MediaScannerConnection.scanFile(context, paths.toTypedArray(), null, null)
+    }
+
     fun count(category: Category): Int =
         context.contentResolver.query(uri, arrayOf(FileColumns._ID), category.where, null, null)?.use { it.count } ?: 0
+
+    /** Total size on the phone's own storage. */
+    fun size(category: Category): Long {
+        val primary = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        var total = 0L
+        context.contentResolver.query(primary, arrayOf(FileColumns.SIZE), category.where, null, null)?.use { c ->
+            while (c.moveToNext()) total += c.getLong(0)
+        }
+        return total
+    }
+
+    fun largest(limit: Int): List<FileEntry> =
+        query("${FileColumns.MIME_TYPE} IS NOT NULL AND ${FileColumns.SIZE}>1000000", limit, FileColumns.SIZE)
 
     fun files(category: Category): List<FileEntry> = query(category.where, null)
 
     fun recent(limit: Int): List<FileEntry> = query("${FileColumns.MIME_TYPE} IS NOT NULL AND ${FileColumns.SIZE}>0", limit)
 
-    private fun query(where: String, limit: Int?): List<FileEntry> {
+    private fun query(where: String, limit: Int?, by: String = FileColumns.DATE_MODIFIED): List<FileEntry> {
         val args = Bundle().apply {
             putString(ContentResolver.QUERY_ARG_SQL_SELECTION, where)
-            putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(FileColumns.DATE_MODIFIED))
+            putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(by))
             putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION, ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
             if (limit != null) putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
         }

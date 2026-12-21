@@ -1,8 +1,15 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+// The private signing key stays out of git. Losing it means updates can no longer be installed over the app.
+val signingDir = rootProject.file("signing")
+val signingProperties = Properties().apply {
+    signingDir.resolve("keystore.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
 }
 
 android {
@@ -16,11 +23,18 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+    signingConfigs {
+        create("release") {
+            storeFile = signingDir.resolve("filemanagerpro.jks")
+            storePassword = signingProperties.getProperty("password")
+            keyAlias = "filemanagerpro"
+            keyPassword = signingProperties.getProperty("password")
+        }
+    }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
         release {
-            // Temporary: the real signing key is created with the first APK that gets handed over.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))

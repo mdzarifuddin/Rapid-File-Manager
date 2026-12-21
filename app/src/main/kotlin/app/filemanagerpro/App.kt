@@ -2,6 +2,7 @@ package app.filemanagerpro
 
 import android.app.Application
 import app.filemanagerpro.engine.FileOps
+import app.filemanagerpro.engine.Junk
 import app.filemanagerpro.engine.RecycleBin
 import app.filemanagerpro.engine.TempJournal
 import coil3.ImageLoader
@@ -19,6 +20,7 @@ class App : Application(), SingletonImageLoader.Factory {
     val media by lazy { MediaIndex(this) }
     val ops by lazy { FileOps(journal) }
     val bin by lazy { RecycleBin(ops) { drives.list().map { Paths.get(it.path) } } }
+    val junk = Junk()
     val operations by lazy { Operations(this) { journal.cleanUp() } }
 
     override fun onCreate() {

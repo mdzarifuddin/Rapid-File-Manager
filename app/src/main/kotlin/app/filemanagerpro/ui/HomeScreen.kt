@@ -4,10 +4,13 @@ import android.os.Environment
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,13 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,153 +36,190 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.filemanagerpro.Category
 import app.filemanagerpro.Drive
 import app.filemanagerpro.HomeData
+import app.filemanagerpro.MainViewModel
 import app.filemanagerpro.R
 import app.filemanagerpro.Screen
 import app.filemanagerpro.engine.FileEntry
-import java.text.NumberFormat
 
-private class Shortcut(val label: String, val icon: Int, val color: Color, val count: Int?, val target: Screen)
+private class Shortcut(val label: String, val icon: Int, val target: Screen)
 
-private fun Category.color() = when (this) {
-    Category.IMAGES -> Hue.Image
-    Category.VIDEOS -> Hue.Video
-    Category.AUDIO -> Hue.Audio
-    Category.DOCUMENTS -> Hue.Document
-    Category.ARCHIVES -> Hue.Archive
-    Category.APKS -> Hue.Apk
-}
-
-private fun shortcuts(data: HomeData?): List<Shortcut> {
-    val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path
-    return Category.entries.map { Shortcut(it.label, it.icon, it.color(), data?.counts?.get(it), Screen.Media(it)) } +
-        Shortcut("Downloads", R.drawable.ic_download, Hue.Download, null, Screen.Folder(downloads)) +
-        Shortcut("Recycle bin", R.drawable.ic_delete, Hue.Other, data?.binCount, Screen.Bin)
-}
+private val downloads: Screen
+    get() = Screen.Folder(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path)
 
 @Composable
-fun HomeScreen(data: HomeData?, padding: PaddingValues, open: (Screen) -> Unit, openFile: (FileEntry) -> Unit) {
-    if (data == null) return
+fun HomeScreen(vm: MainViewModel, padding: PaddingValues, openMenu: () -> Unit, openFile: (FileEntry) -> Unit) {
+    val data = vm.home ?: return
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Panel {
-            data.drives.forEachIndexed { i, drive ->
-                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                DriveRow(drive) { open(Screen.Folder(drive.path)) }
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            KindButton("Images", R.drawable.ic_image_fill, Color(0xFFFFC61A), Color(0xFFF39C00)) { vm.open(Screen.Media(Category.IMAGES)) }
+            KindButton("Movies", R.drawable.ic_videocam_fill, Color(0xFF2CDCC4), Color(0xFF0EAE95)) { vm.open(Screen.Media(Category.VIDEOS)) }
+            KindButton("Documents", R.drawable.ic_description_fill, Color(0xFF3DA5FB), Color(0xFF1F6FEB)) { vm.open(Screen.Media(Category.DOCUMENTS)) }
+            KindButton("Music", R.drawable.ic_music_note, Color(0xFFFF6B88), Color(0xFFF03A60)) { vm.open(Screen.Media(Category.AUDIO)) }
+            KindButton("Apps", R.drawable.ic_android, Color(0xFFDB62F0), Color(0xFFA633CC)) { vm.open(Screen.Apps) }
+        }
+        for (pair in data.drives.chunked(2)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (d in pair) StorageCard(d, Modifier.weight(1f)) { vm.open(Screen.Folder(d.path)) }
             }
         }
-        Panel {
-            Column(Modifier.padding(vertical = 8.dp)) {
-                for (row in shortcuts(data).chunked(4)) {
-                    Row(Modifier.fillMaxWidth()) {
-                        for (s in row) ShortcutCell(s, Modifier.weight(1f)) { open(s.target) }
-                    }
+        Card(Modifier.clickable { vm.open(Screen.Analyzer) }) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(42.dp).drawBehind {
+                        drawArc(Color(0xFF2B82F0), 45f, 225f, true)
+                        drawArc(Color(0xFF85BDF9), 270f, 90f, true)
+                        drawArc(Color(0xFFFFC014), 0f, 45f, true)
+                    },
+                )
+                Column(Modifier.padding(start = 14.dp)) {
+                    Text("Space Analyzer", style = MaterialTheme.typography.titleMedium)
+                    Text("See what fills your phone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-        if (data.recent.isNotEmpty()) {
-            Panel {
-                Text("Recent files", Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
+        Card {
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                ToolButton("Cleaner", R.drawable.ic_cleaning_services_fill, Color(0xFF14BFA6)) { vm.open(Screen.Cleaner) }
+                ToolButton("Recycle bin", R.drawable.ic_delete_fill, Color(0xFFC04BE0)) { vm.open(Screen.Bin) }
+                ToolButton("Downloads", R.drawable.ic_download, Color(0xFFF5B000)) { vm.open(downloads) }
+                ToolButton("All tools", R.drawable.ic_grid_view_fill, Color(0xFFA9B1B9), openMenu)
+            }
+        }
+        Card {
+            Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("New files", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                IconButton(vm::toggleNewFiles) {
+                    Symbol(
+                        if (vm.showNewFiles) R.drawable.ic_visibility else R.drawable.ic_visibility_off,
+                        if (vm.showNewFiles) "Hide new files" else "Show new files",
+                        MaterialTheme.colorScheme.outline,
+                    )
+                }
+            }
+            if (vm.showNewFiles) {
                 for (f in data.recent) {
-                    FileRow(f, fileDetail(f), false, { openFile(f) }, { open(Screen.Folder(f.path.substringBeforeLast('/'))) })
+                    FileRow(f, fileDetail(f), false, { openFile(f) }, { vm.open(Screen.Folder(f.path.substringBeforeLast('/'))) })
                 }
             }
+        }
+        Card {
+            Text("Bookmarks", Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp), style = MaterialTheme.typography.titleMedium)
+            for (b in vm.bookmarks.take(4)) BookmarkRow(b, { vm.open(Screen.Folder(b)) })
+            Text(
+                "View all  >",
+                Modifier.fillMaxWidth().clickable { vm.open(Screen.Bookmarks) }.padding(14.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
 
 @Composable
-private fun Panel(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(4.dp), MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 1.dp) {
-        Column(content = content)
+private fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer).then(modifier), content = content)
+}
+
+/** Wide rounded button with a white symbol. */
+@Composable
+private fun RowScope.KindButton(label: String, icon: Int, top: Color, bottom: Color, onClick: () -> Unit) {
+    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(50.dp, 40.dp).background(Brush.verticalGradient(listOf(top, bottom)), CircleShape), Alignment.Center) {
+            Icon(painterResource(icon), null, Modifier.size(25.dp), Color.White)
+        }
+        Text(label, Modifier.padding(top = 9.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
 @Composable
-private fun DriveRow(drive: Drive, onClick: () -> Unit) {
+private fun RowScope.ToolButton(label: String, icon: Int, color: Color, onClick: () -> Unit) {
+    Column(Modifier.weight(1f).clickable(onClick = onClick).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(painterResource(icon), null, Modifier.size(34.dp), color)
+        Text(label, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+    }
+}
+
+@Composable
+private fun StorageCard(drive: Drive, modifier: Modifier, onClick: () -> Unit) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val fraction = if (drive.total > 0) drive.used.toFloat() / drive.total else 0f
+    val ring = if (fraction > 0.95f) colors.error else colors.primary
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp),
+        modifier.clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainer).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        RoundMark(if (drive.isPrimary) R.drawable.ic_smartphone else R.drawable.ic_sd_card, if (drive.isPrimary) Hue.Document else Hue.Download)
-        Column(Modifier.weight(1f)) {
-            Row {
-                Text(drive.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Text("${(fraction * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, color = colors.primary)
-            }
-            LinearProgressIndicator(
-                progress = { fraction },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp).height(6.dp),
-                color = if (fraction > 0.95f) colors.error else colors.primary,
-                trackColor = colors.surfaceVariant,
-                strokeCap = StrokeCap.Butt,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-            )
-            Row {
-                Text(
-                    "${context.bytes(drive.used)} of ${context.bytes(drive.total)}",
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-                Text("${context.bytes(drive.free)} free", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            }
+        Box(
+            Modifier.size(46.dp).drawBehind {
+                val w = 4.dp.toPx()
+                val box = Size(size.width - w, size.height - w)
+                drawArc(colors.surfaceVariant, 0f, 360f, false, Offset(w / 2, w / 2), box, style = Stroke(w))
+                drawArc(ring, -90f, 360f * fraction, false, Offset(w / 2, w / 2), box, style = Stroke(w, cap = StrokeCap.Round))
+            },
+            Alignment.Center,
+        ) {
+            Text("${(fraction * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
         }
-    }
-}
-
-@Composable
-private fun ShortcutCell(s: Shortcut, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier.clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        RoundMark(s.icon, s.color, 50.dp)
-        Text(s.label, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodySmall, maxLines = 1, textAlign = TextAlign.Center)
-        Text(
-            s.count?.let { NumberFormat.getInstance().format(it) }.orEmpty(),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(Modifier.padding(start = 10.dp)) {
+            Text(drive.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${context.bytes(drive.used)} / ${context.bytes(drive.total)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
 @Composable
 fun SideMenu(data: HomeData?, current: Screen, showHidden: Boolean, onToggleHidden: () -> Unit, goTo: (Screen) -> Unit) {
-    Column(
-        Modifier.width(280.dp).fillMaxHeight().background(Frame.menu).verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding(),
-    ) {
-        Text("File Manager Pro", Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge, color = Frame.text)
-        val all = shortcuts(data)
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.width(290.dp).fillMaxHeight().background(colors.surfaceContainer).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        Column(Modifier.fillMaxWidth().background(Frame.bar).statusBarsPadding().padding(16.dp)) {
+            AppLogo()
+            Spacer(Modifier.height(10.dp))
+            Text("File Manager Pro", style = MaterialTheme.typography.headlineSmall, color = Frame.text)
+        }
         MenuGroup("Local") {
-            MenuItem("Homepage", R.drawable.ic_home, current == Screen.Home) { goTo(Screen.Home) }
+            MenuItem("Home", R.drawable.ic_home, current == Screen.Home) { goTo(Screen.Home) }
             for (d in data?.drives.orEmpty()) {
                 val target = Screen.Folder(d.path)
                 MenuItem(d.name, if (d.isPrimary) R.drawable.ic_smartphone else R.drawable.ic_sd_card, current == target) { goTo(target) }
             }
-            for (s in all.filter { it.target is Screen.Folder }) MenuItem(s.label, s.icon, current == s.target) { goTo(s.target) }
+            Item(Shortcut("Downloads", R.drawable.ic_download, downloads), current, goTo)
+            Item(Shortcut("Bookmarks", R.drawable.ic_bookmark, Screen.Bookmarks), current, goTo)
         }
         MenuGroup("Library") {
-            for (s in all.filter { it.target is Screen.Media }) MenuItem(s.label, s.icon, current == s.target) { goTo(s.target) }
+            for (c in Category.entries) Item(Shortcut(c.label, c.icon, Screen.Media(c)), current, goTo)
+            Item(Shortcut("Apps", R.drawable.ic_grid_view, Screen.Apps), current, goTo)
         }
         MenuGroup("Tools") {
-            MenuItem("Recycle bin", R.drawable.ic_delete, current == Screen.Bin) { goTo(Screen.Bin) }
+            Item(Shortcut("Space Analyzer", R.drawable.ic_pie_chart, Screen.Analyzer), current, goTo)
+            Item(Shortcut("Cleaner", R.drawable.ic_cleaning_services, Screen.Cleaner), current, goTo)
+            Item(Shortcut("Recycle bin", R.drawable.ic_delete, Screen.Bin), current, goTo)
             MenuItem(
                 if (showHidden) "Don't show hidden files" else "Show hidden files",
                 if (showHidden) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
@@ -192,26 +232,35 @@ fun SideMenu(data: HomeData?, current: Screen, showHidden: Boolean, onToggleHidd
 
 @Composable
 private fun MenuGroup(label: String, content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
     var open by rememberSaveable(label) { mutableStateOf(true) }
-    HorizontalDivider(color = Frame.line)
     Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Collapse" else "Expand") { open = !open }.padding(horizontal = 16.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Collapse" else "Expand") { open = !open }.padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = Frame.text)
-        Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp).rotate(if (open) -90f else 90f), Frame.quiet)
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
+        Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp).rotate(if (open) -90f else 90f), colors.onSurfaceVariant)
     }
-    if (open) Column(Modifier.background(Frame.menuGroup), content = content)
+    if (open) Column(content = content)
+    HorizontalDivider(color = colors.outlineVariant)
 }
 
 @Composable
+private fun Item(s: Shortcut, current: Screen, goTo: (Screen) -> Unit) = MenuItem(s.label, s.icon, current == s.target) { goTo(s.target) }
+
+@Composable
 private fun MenuItem(label: String, icon: Int, active: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier
+            .fillMaxWidth()
+            .background(if (active) colors.primaryContainer else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Symbol(icon, null, if (active) Frame.accent else Frame.quiet)
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = if (active) Frame.accent else Frame.text)
+        Symbol(icon, null, if (active) colors.primary else colors.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = if (active) colors.primary else colors.onSurface)
     }
 }

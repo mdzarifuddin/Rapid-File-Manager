@@ -5,8 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -14,9 +14,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -63,17 +68,19 @@ private val Thumbnails = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic
 
 /** Android's standard folders carry a small emblem. */
 private val Emblems = mapOf(
-    "DCIM" to R.drawable.ic_photo_camera,
-    "Camera" to R.drawable.ic_photo_camera,
-    "Pictures" to R.drawable.ic_image,
-    "Movies" to R.drawable.ic_movie,
+    "DCIM" to R.drawable.ic_photo_camera_fill,
+    "Camera" to R.drawable.ic_photo_camera_fill,
+    "Pictures" to R.drawable.ic_image_fill,
+    "Movies" to R.drawable.ic_movie_fill,
     "Music" to R.drawable.ic_music_note,
     "Download" to R.drawable.ic_download,
-    "Documents" to R.drawable.ic_description,
+    "Documents" to R.drawable.ic_description_fill,
     "Android" to R.drawable.ic_android,
 )
 
-private val EmblemColor = Color(0xFF12688F)
+private val FolderBlue = Color(0xFF5CA8E4)
+private val FoldTint = Color.White.copy(alpha = 0.45f)
+
 
 /** Folder, picture thumbnail, or a coloured page for everything else. */
 @Composable
@@ -82,13 +89,9 @@ fun FileMark(entry: FileEntry, size: Dp = 44.dp) {
         val ext = entry.extension
         when {
             entry.isDirectory -> {
-                Image(painterResource(R.drawable.art_folder), null, Modifier.fillMaxSize(), alpha = if (entry.isHidden) 0.55f else 1f)
+                Box(if (entry.isHidden) Modifier.fillMaxSize().alpha(0.55f).folderArt() else Modifier.fillMaxSize().folderArt())
                 Emblems[entry.name]?.let {
-                    Box(
-                        Modifier.align(Alignment.BottomStart).offset(x = size * 0.04f, y = -size * 0.08f)
-                            .size(size * 0.42f).background(EmblemColor, RoundedCornerShape(3.dp)),
-                        Alignment.Center,
-                    ) { Icon(painterResource(it), null, Modifier.size(size * 0.32f), Color.White) }
+Icon(painterResource(it), null, Modifier.align(Alignment.BottomStart).offset(x = size * 0.1f, y = -size * 0.08f).size(size * 0.44f), Color.White)
                 }
             }
             ext in Thumbnails -> {
@@ -104,11 +107,48 @@ fun FileMark(entry: FileEntry, size: Dp = 44.dp) {
     }
 }
 
+/** Flat blue folder with a tab, on a 48-unit grid. */
+private fun Modifier.folderArt() = drawWithCache {
+    val u = size.width / 48f
+    val round = CornerRadius(1.5f * u)
+    val shape = Path().apply {
+        addRoundRect(RoundRect(Rect(3 * u, 4 * u, 23 * u, 20 * u), round))
+        addRoundRect(RoundRect(Rect(3 * u, 9.5f * u, 45 * u, 43 * u), round))
+    }
+    onDrawBehind { drawPath(shape, FolderBlue) }
+}
+
+/** Coloured page with a folded corner, on the same grid. */
+private fun Modifier.pageArt(color: Color) = drawWithCache {
+    val u = size.width / 48f
+    val page = Path().apply {
+        moveTo(11 * u, 3 * u)
+        lineTo(29 * u, 3 * u)
+        lineTo(40 * u, 14 * u)
+        lineTo(40 * u, 42 * u)
+        quadraticTo(40 * u, 45 * u, 37 * u, 45 * u)
+        lineTo(11 * u, 45 * u)
+        quadraticTo(8 * u, 45 * u, 8 * u, 42 * u)
+        lineTo(8 * u, 6 * u)
+        quadraticTo(8 * u, 3 * u, 11 * u, 3 * u)
+        close()
+    }
+    val fold = Path().apply {
+        moveTo(29 * u, 3 * u)
+        lineTo(40 * u, 14 * u)
+        lineTo(29 * u, 14 * u)
+        close()
+    }
+    onDrawBehind {
+        drawPath(page, color)
+        drawPath(fold, FoldTint)
+    }
+}
+
 @Composable
 private fun Page(ext: String, size: Dp) {
     val look = Looks[ext]
-    Image(painterResource(R.drawable.art_page), null, Modifier.size(size), colorFilter = ColorFilter.tint(look?.color ?: Hue.Other))
-    Image(painterResource(R.drawable.art_page_fold), null, Modifier.size(size))
+    Box(Modifier.size(size).pageArt(look?.color ?: Hue.Other))
     val low = Modifier.offset(y = size * 0.12f)
     if (look?.icon != null) {
         Icon(painterResource(look.icon), null, low.size(size * 0.46f), Color.White)
@@ -118,10 +158,11 @@ private fun Page(ext: String, size: Dp) {
     }
 }
 
-/** Round coloured button face used on Home and in the side menu. */
 @Composable
-fun RoundMark(icon: Int, color: Color, size: Dp = 48.dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(color), Alignment.Center) {
-        Icon(painterResource(icon), null, Modifier.size(size * 0.52f), Color.White)
+fun AppLogo(size: Dp = 60.dp) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.24f)), Alignment.Center) {
+        // The launcher artwork has a wide margin for the system to crop; show only its middle.
+        Image(painterResource(R.drawable.launcher_back), null, Modifier.requiredSize(size * 1.5f))
+        Image(painterResource(R.drawable.launcher_mark), null, Modifier.requiredSize(size * 1.5f))
     }
 }

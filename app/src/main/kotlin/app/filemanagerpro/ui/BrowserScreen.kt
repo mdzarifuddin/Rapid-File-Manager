@@ -1,6 +1,6 @@
 package app.filemanagerpro.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -39,13 +40,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.filemanagerpro.Clipboard
 import app.filemanagerpro.Content
+import app.filemanagerpro.Drive
 import app.filemanagerpro.MainViewModel
 import app.filemanagerpro.R
 import app.filemanagerpro.RunningOp
@@ -60,13 +61,18 @@ fun BrowserScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEntr
     Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
         val screen = vm.screen
         if (screen is Screen.Folder) {
-            PathBar(screen.path, vm.home?.drives.orEmpty().map { it.path to it.name }, vm::jumpTo)
+            PathBar(screen.path, vm.home?.drives.orEmpty(), vm::jumpTo)
         }
+        if (vm.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         when (val content = vm.content) {
             Content.Loading -> SlowLoading()
             is Content.Failed -> Notice("This folder can't be opened", content.reason, "Try again", vm::refresh)
             is Content.Ready -> if (content.items.isEmpty()) {
-                Notice(if (screen is Screen.Folder) "This folder is empty" else "Nothing here yet", null)
+                when {
+                    screen !is Screen.Search -> Notice(if (screen is Screen.Folder) "This folder is empty" else "Nothing here yet", null)
+                    vm.query.isBlank() -> Notice("Type part of a name", if (screen.root == null) "Searches all storage" else "Searches this folder and everything inside it")
+                    !vm.searching -> Notice("No matches", "Nothing here has \"${vm.query.trim()}\" in its name.")
+                }
             } else {
                 val bottom = PaddingValues(bottom = padding.calculateBottomPadding())
                 val click = { entry: FileEntry ->
@@ -76,7 +82,7 @@ fun BrowserScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEntr
                         else -> openFile(entry)
                     }
                 }
-                if (vm.gridView) {
+                if (vm.gridView && screen !is Screen.Search) {
                     LazyVerticalGrid(GridCells.Adaptive(88.dp), Modifier.fillMaxSize(), contentPadding = bottom) {
                         items(content.items, key = { it.path }, contentType = { it.isDirectory }) { entry ->
                             FileCell(entry, vm.selected.containsKey(entry.path), { click(entry) }, { vm.toggle(entry) })
@@ -85,7 +91,8 @@ fun BrowserScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEntr
                 } else {
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = bottom) {
                         items(content.items, key = { it.path }, contentType = { it.isDirectory }) { entry ->
-                            FileRow(entry, fileDetail(entry), vm.selected.containsKey(entry.path), { click(entry) }, { vm.toggle(entry) })
+                            val detail = if (screen is Screen.Search) entry.path.substringBeforeLast('/').removePrefix("/storage/emulated/0/") else fileDetail(entry)
+                            FileRow(entry, detail, vm.selected.containsKey(entry.path), { click(entry) }, { vm.toggle(entry) })
                         }
                     }
                 }
@@ -106,34 +113,50 @@ fun SlowLoading() {
 }
 
 @Composable
-private fun PathBar(path: String, drives: List<Pair<String, String>>, jumpTo: (String) -> Unit) {
-    val (root, rootName) = drives.filter { path == it.first || path.startsWith(it.first + "/") }.maxByOrNull { it.first.length }
-        ?: ("/" to "Storage")
+private fun PathBar(path: String, drives: List<Drive>, jumpTo: (String) -> Unit) {
+    val drive = drives.filter { path == it.path || path.startsWith(it.path + "/") }.maxByOrNull { it.path.length }
+    val root = drive?.path ?: "/"
     val parts = path.removePrefix(root).split('/').filter { it.isNotEmpty() }
     val scroll = rememberScrollState()
     LaunchedEffect(path, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-    Row(Modifier.fillMaxWidth().background(Frame.path).horizontalScroll(scroll).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (i in -1..parts.lastIndex) {
-            if (i >= 0) Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp), Color.White)
-            val last = i == parts.lastIndex
-            val target = root.trimEnd('/') + parts.take(i + 1).joinToString("") { "/$it" }
-            Box(
-                Modifier.clickable(enabled = !last, role = Role.Button) { jumpTo(target) }.heightIn(min = 44.dp).padding(horizontal = 8.dp),
-                Alignment.Center,
-            ) {
-                Text(
-                    if (i < 0) rootName else parts[i],
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White,
-                    maxLines = 1,
-                )
+    val colors = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).horizontalScroll(scroll).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (i in -1..parts.lastIndex) {
+                if (i >= 0) Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp), colors.outline)
+                val last = i == parts.lastIndex
+                val target = root.trimEnd('/') + parts.take(i + 1).joinToString("") { "/$it" }
+                Box(
+                    Modifier.clickable(enabled = !last, role = Role.Button) { jumpTo(target) }.heightIn(min = 46.dp).padding(horizontal = 8.dp),
+                    Alignment.Center,
+                ) {
+                    Text(
+                        if (i < 0) drive?.name ?: "Storage" else parts[i],
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (last) colors.onSurface else colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
+        if (drive != null && drive.total > 0) UsageBadge((drive.used * 100 / drive.total).toInt())
     }
 }
 
+/** How full this drive is. */
 @Composable
-private fun SortMenu(open: Boolean, order: SortOrder, close: () -> Unit, onSort: (SortKey) -> Unit) {
+private fun UsageBadge(percent: Int) {
+    val color = if (percent >= 75) Frame.usage else MaterialTheme.colorScheme.onSurfaceVariant
+    Text(
+        "$percent% used",
+        Modifier.padding(end = 12.dp).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = color,
+    )
+}
+
+@Composable
+fun SortMenu(open: Boolean, order: SortOrder, close: () -> Unit, onSort: (SortKey) -> Unit) {
     Box {
         DropdownMenu(open, close) {
             for (key in SortKey.entries) {
@@ -177,29 +200,8 @@ private fun BottomPanel(colored: Boolean = false, content: @Composable () -> Uni
     }
 }
 
-/** The everyday tools for a folder, always within thumb reach. */
 @Composable
-fun FolderBar(vm: MainViewModel, onNewFolder: () -> Unit) {
-    var sorting by remember { mutableStateOf(false) }
-    BottomPanel(colored = true) {
-        Row(Modifier.fillMaxWidth()) {
-            if (vm.screen is Screen.Folder) Action(R.drawable.ic_create_new_folder, "New", onClick = onNewFolder)
-            Action(R.drawable.ic_refresh, "Refresh", onClick = vm::refresh)
-            Box(Modifier.weight(1f)) {
-                Row { Action(R.drawable.ic_sort, "Sort") { sorting = true } }
-                SortMenu(sorting, vm.order, { sorting = false }, vm::sortBy)
-            }
-            if (vm.gridView) {
-                Action(R.drawable.ic_view_list, "List", onClick = vm::toggleView)
-            } else {
-                Action(R.drawable.ic_grid_view, "Grid", onClick = vm::toggleView)
-            }
-        }
-    }
-}
-
-@Composable
-fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit, onShare: () -> Unit) {
+fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit, onNewTab: () -> Unit, onShare: () -> Unit) {
     val entries = vm.selected.values
     var more by remember { mutableStateOf(false) }
     BottomPanel(colored = true) {
@@ -208,6 +210,7 @@ fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit,
             Action(R.drawable.ic_content_cut, "Cut") { vm.toClipboard(move = true) }
             Action(R.drawable.ic_delete, "Delete", onClick = vm::deleteSelected)
             Action(R.drawable.ic_edit, "Rename", enabled = entries.size == 1, onClick = onRename)
+            Action(R.drawable.ic_share, "Share", onClick = onShare)
             Box(Modifier.weight(1f)) {
                 Row { Action(R.drawable.ic_more_vert, "More") { more = true } }
                 DropdownMenu(more, { more = false }) {
@@ -216,7 +219,9 @@ fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit,
                         more = false
                         vm.setHidden(entries.toList(), !allHidden)
                     }
-                    MenuRow("Share", R.drawable.ic_share, enabled = entries.none { it.isDirectory }) { more = false; onShare() }
+                    if (entries.singleOrNull()?.isDirectory == true) {
+                        MenuRow("Open in new tab", R.drawable.ic_add) { more = false; onNewTab() }
+                    }
                     MenuRow("Details", R.drawable.ic_info) { more = false; onDetails() }
                 }
             }
