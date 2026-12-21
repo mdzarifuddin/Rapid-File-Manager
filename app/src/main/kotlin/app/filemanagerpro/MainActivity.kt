@@ -8,6 +8,11 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import app.filemanagerpro.engine.Kind
+import androidx.lifecycle.lifecycleScope
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.provider.Settings
 import android.webkit.MimeTypeMap
@@ -26,8 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
@@ -45,6 +49,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,7 +79,11 @@ import app.filemanagerpro.ui.ConfirmDeleteDialog
 import app.filemanagerpro.ui.ConflictDialog
 import app.filemanagerpro.ui.DetailsDialog
 import app.filemanagerpro.ui.FailuresDialog
-import app.filemanagerpro.ui.FileRow
+import app.filemanagerpro.ui.FileItem
+import app.filemanagerpro.ui.Files
+import app.filemanagerpro.ui.LocalShowHidden
+import app.filemanagerpro.ui.ViewButton
+import app.filemanagerpro.ui.wide
 import app.filemanagerpro.ui.FolderMenu
 import app.filemanagerpro.ui.Frame
 import app.filemanagerpro.ui.HomeScreen
@@ -90,7 +99,9 @@ import app.filemanagerpro.ui.SymbolButton
 import app.filemanagerpro.ui.TabStrip
 import app.filemanagerpro.ui.bytes
 import app.filemanagerpro.ui.day
-import app.filemanagerpro.ui.swipeTabs
+import app.filemanagerpro.ui.NextTabHint
+import app.filemanagerpro.ui.rememberTabSlide
+import app.filemanagerpro.ui.slidesWith
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -115,7 +126,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // White status bar icons: the bar behind them is always dark.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
-        setContent { AppTheme { if (vm.hasAccess) Main() else Welcome() } }
+        setContent {
+            AppTheme {
+                CompositionLocalProvider(LocalShowHidden provides vm.showHidden) { if (vm.hasAccess) Main() else Welcome() }
+            }
+        }
     }
 
     override fun onResume() {
@@ -168,6 +183,7 @@ class MainActivity : ComponentActivity() {
                 if (result == SnackbarResult.ActionPerformed) m.undo?.invoke()
             }
         }
+        val slide = rememberTabSlide(vm)
         LaunchedEffect(Unit) { for (f in vm.toOpen) openFile(f) }
         val isWorking = op != null && op?.question == null
         LaunchedEffect(isWorking) {
@@ -195,7 +211,7 @@ class MainActivity : ComponentActivity() {
                         title = {
                             if (screen is Screen.Search && !selecting) SearchField(vm.query, vm::search)
                             else if (selecting) Text("${vm.selected.size} selected", style = MaterialTheme.typography.titleLarge)
-                            else TabStrip(vm.tabs.map { title(it.stack.last()) to icon(it.stack.last()) }, vm.current, vm::switchTo, vm::closeTab)
+                            else TabStrip(vm.tabs.map { it.id }, vm.tabs.map { title(it.stack.last()) to icon(it.stack.last()) }, vm.current, slide::goTo, slide::close)
                         },
                         navigationIcon = {
                             if (selecting) SymbolButton(R.drawable.ic_close, "Clear selection", vm::back)
@@ -205,15 +221,23 @@ class MainActivity : ComponentActivity() {
                         actions = {
                             when {
                                 selecting -> SymbolButton(R.drawable.ic_select_all, "Select all", vm::toggleAll)
-                                screen == Screen.Home -> SymbolButton(R.drawable.ic_search, "Search", vm::startSearch)
+                                screen == Screen.Home -> {
+                                    ViewButton(vm)
+                                    SymbolButton(R.drawable.ic_search, "Search", vm::startSearch)
+                                }
                                 screen is Screen.Folder || screen is Screen.Media -> {
                                     if (screen is Screen.Folder) SymbolButton(R.drawable.ic_search, "Search", vm::startSearch)
                                     FolderMenu(vm, { dialog = Dialog.NewFolder }, { dialog = Dialog.NewFile })
                                 }
-                                screen is Screen.Search && vm.query.isNotEmpty() ->
-                                    SymbolButton(R.drawable.ic_close, "Clear search") { vm.search("") }
-                                screen == Screen.Bin && !vm.binItems.isNullOrEmpty() ->
-                                    TextButton({ dialog = Dialog.Purge(vm.binItems.orEmpty()) }) { Text("Empty bin", color = Frame.text) }
+                                else -> {
+                                    if (screen is Screen.Search && vm.query.isNotEmpty()) {
+                                        SymbolButton(R.drawable.ic_close, "Clear search") { vm.search("") }
+                                    }
+                                    if (screen == Screen.Bin && !vm.binItems.isNullOrEmpty()) {
+                                        SymbolButton(R.drawable.ic_delete_forever, "Empty bin") { dialog = Dialog.Purge(vm.binItems.orEmpty()) }
+                                    }
+                                    ViewButton(vm)
+                                }
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -245,9 +269,10 @@ class MainActivity : ComponentActivity() {
                 },
                 snackbarHost = { SnackbarHost(snackbar) },
             ) { padding ->
+                NextTabHint(slide, vm.tabs.map { title(it.stack.last()) to icon(it.stack.last()) }, vm.current)
                 // Remembers the scroll position of every folder on the way back.
                 savedScroll.SaveableStateProvider("${vm.tab.id}:${vm.tab.stack.size}:$screen") {
-                    Box(Modifier.fillMaxSize().swipeTabs(!selecting) { vm.switchTo(vm.current + it) }) {
+                    Box(Modifier.fillMaxSize().slidesWith(slide, !selecting)) {
                         when (screen) {
                             Screen.Home -> HomeScreen(vm, padding, { scope.launch { drawer.open() } }, ::openFile)
                             Screen.Analyzer -> AnalyzerScreen(vm, padding, ::openFile)
@@ -303,8 +328,8 @@ class MainActivity : ComponentActivity() {
         when {
             items == null -> Box(Modifier.padding(padding)) { SlowLoading() }
             items.isEmpty() -> Notice("The recycle bin is empty", "Deleted files stay here until you empty the bin.")
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-                item {
+            else -> Files(vm.gridView, padding = padding) {
+                wide {
                     Text(
                         vm.binSize?.let { "Using ${bytes(it)}" } ?: "Measuring…",
                         Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -313,7 +338,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 items(items, key = { it.id }) {
-                    FileRow(it.entry, "Deleted ${day(it.deletedAt)}", false, { onPick(it) }, { onPick(it) })
+                    FileItem(vm.gridView, it.entry, "Deleted ${day(it.deletedAt)}", day(it.deletedAt), false, { onPick(it) })
                 }
             }
         }
@@ -373,11 +398,41 @@ class MainActivity : ComponentActivity() {
     private fun mimeOf(entry: FileEntry): String =
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(entry.extension) ?: "application/octet-stream"
 
-    /** Documents and ZIPs open inside the app; everything else in the app Android picks. */
+    /** Documents and ZIPs open inside the app, pictures in the gallery, everything else in the app Android picks. */
     private fun openFile(entry: FileEntry) = when {
         entry.extension == "zip" -> vm.open(Screen.Zip(entry.path))
+        Kind.of(entry.extension) == Kind.IMAGE -> openInGallery(entry)
         Office.canOpen(entry.name) -> Office.open(this, File(entry.path))
         else -> openElsewhere(entry, choose = false)
+    }
+
+    private fun openInGallery(entry: FileEntry) {
+        lifecycleScope.launch {
+            val (uri, gallery) = withContext(Dispatchers.IO) {
+                (application as App).media.pictureUri(entry.path) to galleryPackage()
+            }
+            val view = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri ?: uriOf(entry.path), mimeOf(entry))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .setPackage(gallery)
+            try {
+                startActivity(view)
+            } catch (_: ActivityNotFoundException) {
+                openElsewhere(entry, choose = false)
+            } catch (_: SecurityException) {
+                openElsewhere(entry, choose = false)
+            }
+        }
+    }
+
+    /** The gallery that came with the phone. Google Photos counts only when there is no other. */
+    private fun galleryPackage(): String? {
+        val galleries = packageManager
+            .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_GALLERY), 0)
+            .map { it.activityInfo.applicationInfo }
+        return galleries.minByOrNull {
+            (if (it.flags and ApplicationInfo.FLAG_SYSTEM != 0) 0 else 2) + (if (it.packageName == "com.google.android.apps.photos") 1 else 0)
+        }?.packageName
     }
 
     private fun openElsewhere(entry: FileEntry, choose: Boolean) {

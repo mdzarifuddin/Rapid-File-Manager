@@ -278,6 +278,25 @@ class EngineTest {
     }
 
     @Test
+    fun foldersAreDescribedByWhatTheyHold() {
+        fun info(name: String, vararg files: String, showHidden: Boolean = false): FolderInfo? {
+            val dir = Files.createDirectories(a.resolve(name))
+            files.forEach { dir.resolve(it).put("1") }
+            return FolderInfo.read(dir, showHidden)
+        }
+        assertEquals(FolderInfo(3, Kind.IMAGE), info("photos", "1.jpg", "2.PNG", "note.txt"))
+        assertEquals(FolderInfo(2, Kind.MEDIA), info("camera", "1.jpg", "2.mp4"))
+        assertEquals(FolderInfo(2, Kind.DOCUMENT), info("papers", "1.pdf", "2.docx"))
+        assertEquals(FolderInfo(3, Kind.MIXED), info("mix", "1.pdf", "2.mp3", "3.jpg"))
+        assertEquals(FolderInfo(0, null), info("empty"))
+        assertEquals(FolderInfo(1, null), info("odd", "1.xyz"))
+        assertEquals(FolderInfo(0, null), info("hidden", ".a.jpg"))
+        assertEquals(FolderInfo(1, Kind.IMAGE), info("hidden", showHidden = true))
+        assertEquals(FolderInfo(1, Kind.AUDIO), info("nested", "album/1.mp3", "album/2.mp3"))
+        assertEquals(null, FolderInfo.read(a.resolve("missing"), false))
+    }
+
+    @Test
     fun renameRules() {
         val f = a.resolve("x.txt").put("1")
         a.resolve("y.txt").put("2")

@@ -10,8 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,10 +58,11 @@ fun ZipScreen(vm: MainViewModel, screen: Screen.Zip, padding: PaddingValues, onE
                     overflow = TextOverflow.StartEllipsis,
                 )
                 if (content.items.isEmpty()) Box(Modifier.weight(1f)) { Notice("Nothing here", null) }
-                else LazyColumn(Modifier.weight(1f)) {
+                else Files(vm.gridView, Modifier.weight(1f)) {
                     items(content.items, key = { it.path }) { f ->
                         val open = { if (f.isDirectory) vm.open(Screen.Zip(screen.path, f.path)) else onOpen(f.path) }
-                        FileRow(f, if (f.isDirectory) "Folder" else context.bytes(f.size), false, open, open)
+                        val detail = if (f.isDirectory) "Folder" else context.bytes(f.size)
+                        FileItem(vm.gridView, f, detail, detail, false, open)
                     }
                 }
                 Button(onExtract, Modifier.fillMaxWidth().padding(16.dp).height(48.dp), shape = MaterialTheme.shapes.small) { Text("Extract all") }

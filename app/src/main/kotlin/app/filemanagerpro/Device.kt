@@ -2,10 +2,12 @@ package app.filemanagerpro
 
 import android.app.usage.StorageStatsManager
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
@@ -85,6 +87,14 @@ fun installedApps(context: Context): List<AppItem> {
 /** Android's own media index: instant answers for categories and recent files, no scanning. */
 class MediaIndex(private val context: Context) {
     private val uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+
+    /** The gallery's own address for a picture, which lets it swipe on to the next one. Null when it isn't indexed. */
+    fun pictureUri(path: String): Uri? {
+        val pictures = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        return context.contentResolver.query(pictures, arrayOf(FileColumns._ID), "${FileColumns.DATA}=?", arrayOf(path), null)?.use { c ->
+            if (c.moveToFirst()) ContentUris.withAppendedId(pictures, c.getLong(0)) else null
+        }
+    }
 
     /** Tells Android about files we created or moved; otherwise their size stays unknown to every app. */
     fun update(paths: List<String>) {

@@ -82,10 +82,10 @@ fun BrowserScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEntr
                         else -> openFile(entry)
                     }
                 }
-                if (vm.gridView && screen !is Screen.Search) {
+                if (vm.gridView) {
                     LazyVerticalGrid(GridCells.Adaptive(88.dp), Modifier.fillMaxSize(), contentPadding = bottom) {
                         items(content.items, key = { it.path }, contentType = { it.isDirectory }) { entry ->
-                            FileCell(entry, vm.selected.containsKey(entry.path), { click(entry) }, { vm.toggle(entry) })
+                            FileCell(entry, vm.selected.containsKey(entry.path), { click(entry) }, { vm.toggle(entry) }, if (screen is Screen.Search) entry.path.substringBeforeLast('/').substringAfterLast('/') else null)
                         }
                     }
                 } else {

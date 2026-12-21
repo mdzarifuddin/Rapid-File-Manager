@@ -117,14 +117,19 @@ fun HomeScreen(vm: MainViewModel, padding: PaddingValues, openMenu: () -> Unit, 
                 }
             }
             if (vm.showNewFiles) {
-                for (f in data.recent) {
+                if (vm.gridView) {
+                    for (four in data.recent.chunked(4)) CellRow(four) { f, slot ->
+                        FileCell(f, false, { openFile(f) }, { vm.open(Screen.Folder(f.path.substringBeforeLast('/'))) }, modifier = slot)
+                    }
+                } else for (f in data.recent) {
                     FileRow(f, fileDetail(f), false, { openFile(f) }, { vm.open(Screen.Folder(f.path.substringBeforeLast('/'))) })
                 }
             }
         }
         Card {
             Text("Bookmarks", Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp), style = MaterialTheme.typography.titleMedium)
-            for (b in vm.bookmarks.take(4)) BookmarkRow(b, { vm.open(Screen.Folder(b)) })
+            if (vm.gridView) CellRow(vm.bookmarks.take(4)) { b, slot -> BookmarkCell(b, slot) { vm.open(Screen.Folder(b)) } }
+            else for (b in vm.bookmarks.take(4)) BookmarkRow(b, { vm.open(Screen.Folder(b)) })
             Text(
                 "View all  >",
                 Modifier.fillMaxWidth().clickable { vm.open(Screen.Bookmarks) }.padding(14.dp),
@@ -132,6 +137,17 @@ fun HomeScreen(vm: MainViewModel, padding: PaddingValues, openMenu: () -> Unit, 
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
+        }
+    }
+}
+
+/** Four equal places, so that a short row lines up with a full one. */
+@Composable
+private fun <T> CellRow(items: List<T>, cell: @Composable (T, Modifier) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+        for (i in 0 until 4) {
+            val item = items.getOrNull(i)
+            if (item == null) Spacer(Modifier.weight(1f)) else cell(item, Modifier.weight(1f))
         }
     }
 }

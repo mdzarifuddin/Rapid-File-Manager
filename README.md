@@ -19,14 +19,18 @@ Last updated: 21 December 2026
 
 **Tabs**
 - Each place opened from Home gets its own tab, shown in the top bar
-- Swipe sideways or tap to switch, cross to close, "Open in new tab" for folders
+- The page follows your finger while you swipe, slides to the next tab and gives a small vibration. Swipe or tap to switch, cross to close, "Open in new tab" for folders
 
 **Files**
 - Copy, cut, paste, rename, delete with undo, share, details, new folder, new text file
 - Hide and unhide (adds a dot to the name; this is not a lock or encryption)
 - When a name is taken: keep both, replace or skip
 - Progress with cancel; long jobs continue in the background
-- Search, sorting, grid and list views, dark mode
+- Search, sorting, dark mode
+- Grid and list views on every file screen, switched from the top bar (in folders: from the menu)
+- Folder icons show what is mostly inside: photos, videos, music, PDF, Word, Excel, slides, ZIP, apps or mixed. An empty folder has no paper in it
+- List view shows how many items a folder holds
+- Pictures open in the phone's own gallery
 - Recycle bin with restore. Files stay there until the bin is emptied
 
 **Tools**
@@ -57,7 +61,7 @@ Last updated: 21 December 2026
 **Step 3**
 - Rename many files at once
 - RAR and 7z files (they open in other apps for now)
-- Built-in image, video and music viewers (these open in other apps for now)
+- Built-in video and music players (these open in other apps for now)
 - Editing text files
 
 **Step 4**
@@ -82,7 +86,7 @@ Last updated: 21 December 2026
 
 | What | Where | Result |
 |---|---|---|
-| File engine (copy, move, bin, search, cleaner, ZIP) | PC, 39 automatic tests | Pass |
+| File engine (copy, move, bin, search, cleaner, ZIP) | PC, 40 automatic tests | Pass |
 | Move and copy to SD card, keep both | Android 16 emulator | Pass |
 | Cancel, app killed mid-move, move in background | Android 16 emulator | Pass |
 | Cleaner, analyzer, bookmarks, tabs | Android 16 emulator | Pass |
@@ -93,6 +97,8 @@ Last updated: 21 December 2026
 | Move, delete, restore | Android 13 emulator | Pass |
 | SD card pulled out mid-move, search, share | Android 16 emulator, earlier build | Pass |
 | Folder with 10,000 files | Android 16 emulator, earlier build | Opens in about 0.3 s |
+| Scrolling 1,500 folders | Android 13 emulator | 0-4% slow frames, same as plain files (one unexplained slow spell right after installing) |
+| Tab swipe, grid screens, folder icons, picture opens in gallery | Android 13 emulator | Pass |
 | Battery use, USB drive | - | Not tested |
 
 On the real phone (Xiaomi, Android 13) the app is installed and starts. Its features have not been tested there yet.

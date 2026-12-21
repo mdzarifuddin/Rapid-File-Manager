@@ -19,14 +19,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,7 +44,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import app.filemanagerpro.AppItem
@@ -80,8 +82,8 @@ fun AnalyzerScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEnt
     val other = (drive.used - known.sumOf { it.third }).coerceAtLeast(0)
     val parts = known + Triple("Apps, system and other", Color(0xFF8A94A0), other)
     val largest = (vm.content as? Content.Ready)?.items.orEmpty()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        item {
+    Files(vm.gridView, padding = padding) {
+        wide {
             Column(Modifier.padding(16.dp)) {
                 Text("${context.bytes(drive.used)} used of ${context.bytes(drive.total)}", style = MaterialTheme.typography.titleLarge)
                 Row(
@@ -106,11 +108,13 @@ fun AnalyzerScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEnt
                 }
             }
         }
-        if (largest.isNotEmpty()) item { SectionTitle("Largest files") }
+        if (largest.isNotEmpty()) wide { SectionTitle("Largest files") }
         items(largest, key = { it.path }) { f ->
-            FileRow(
+            FileItem(
+                vm.gridView,
                 f,
                 "${context.bytes(f.size)}  ·  ${f.path.substringBeforeLast('/').removePrefix("/storage/emulated/0/")}",
+                context.bytes(f.size),
                 vm.selected.containsKey(f.path),
                 { if (vm.selected.isNotEmpty()) vm.toggle(f) else openFile(f) },
                 { vm.toggle(f) },
@@ -150,12 +154,12 @@ fun CleanerScreen(vm: MainViewModel, padding: PaddingValues) {
     val count = ticked.size + if (withBin) bin.size else 0
 
     Column(Modifier.fillMaxSize().padding(padding)) {
-        LazyColumn(Modifier.weight(1f)) {
-            group("Temporary files", "Left behind by apps, unchanged for over a day", report.temporary, ticked)
-            group("Empty folders", "Contain no files at all", report.emptyFolders, ticked)
-            group("App installers", "APK files. Installed apps keep working without them", report.installers, ticked)
+        Files(vm.gridView, Modifier.weight(1f)) {
+            group(vm.gridView, "Temporary files", "Left behind by apps, unchanged for over a day", report.temporary, ticked)
+            group(vm.gridView, "Empty folders", "Contain no files at all", report.emptyFolders, ticked)
+            group(vm.gridView, "App installers", "APK files. Installed apps keep working without them", report.installers, ticked)
             if (bin.isNotEmpty()) {
-                item {
+                wide {
                     TickRow("Recycle bin", "${MainViewModel.items(bin.size)}  ·  ${context.bytes(vm.binSize ?: 0)}", withBin, true) { withBin = !withBin }
                 }
             }
@@ -172,9 +176,9 @@ fun CleanerScreen(vm: MainViewModel, padding: PaddingValues) {
     }
 }
 
-private fun LazyListScope.group(title: String, about: String, files: List<FileEntry>, ticked: MutableMap<String, FileEntry>) {
+private fun LazyGridScope.group(grid: Boolean, title: String, about: String, files: List<FileEntry>, ticked: MutableMap<String, FileEntry>) {
     if (files.isEmpty()) return
-    item(key = title) {
+    wide(title) {
         val all = files.all { it.path in ticked }
         TickRow(title, about, all, true) {
             if (all) files.forEach { ticked.remove(it.path) } else ticked.putAll(files.associateBy { it.path })
@@ -183,9 +187,9 @@ private fun LazyListScope.group(title: String, about: String, files: List<FileEn
     items(files, key = { it.path }) { f ->
         val context = LocalContext.current
         val place = f.path.substringBeforeLast('/').removePrefix("/storage/emulated/0").trimStart('/').ifEmpty { "Internal storage" }
-        TickRow(f.name, if (f.isDirectory) place else "${context.bytes(f.size)}  ·  $place", f.path in ticked, false) {
-            if (ticked.remove(f.path) == null) ticked[f.path] = f
-        }
+        val tick = { if (ticked.remove(f.path) == null) ticked[f.path] = f }
+        if (grid) FileCell(f, f.path in ticked, tick, tick, if (f.isDirectory) place else context.bytes(f.size))
+        else TickRow(f.name, if (f.isDirectory) place else "${context.bytes(f.size)}  ·  $place", f.path in ticked, false, tick)
     }
 }
 
@@ -210,15 +214,32 @@ fun BookmarksScreen(vm: MainViewModel, padding: PaddingValues) {
         Notice("No bookmarks yet", "Open a folder and choose Add bookmark from the menu.")
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        items(vm.bookmarks, key = { it }) { BookmarkRow(it, { vm.open(Screen.Folder(it)) }) { vm.toggleBookmark(it) } }
+    Files(vm.gridView, padding = padding) {
+        items(vm.bookmarks, key = { it }) {
+            if (vm.gridView) BookmarkCell(it, onRemove = { vm.toggleBookmark(it) }) { vm.open(Screen.Folder(it)) }
+            else BookmarkRow(it, { vm.open(Screen.Folder(it)) }) { vm.toggleBookmark(it) }
+        }
+    }
+}
+
+private fun folderAt(path: String) = FileEntry(path, path.substringAfterLast('/'), true, 0, 0)
+
+/** Holding it offers to remove the bookmark. */
+@Composable
+fun BookmarkCell(path: String, modifier: Modifier = Modifier, onRemove: (() -> Unit)? = null, onClick: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box(modifier) {
+        FileCell(remember(path) { folderAt(path) }, false, onClick, { if (onRemove != null) menu = true else onClick() })
+        if (onRemove != null) {
+            DropdownMenu(menu, { menu = false }) { MenuRow("Remove bookmark", R.drawable.ic_close) { menu = false; onRemove() } }
+        }
     }
 }
 
 @Composable
 fun BookmarkRow(path: String, onClick: () -> Unit, onRemove: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        FileMark(remember(path) { FileEntry(path, path.substringAfterLast('/'), true, 0, 0) }, 38.dp)
+        FileMark(remember(path) { folderAt(path) }, 38.dp)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(path.substringAfterLast('/'), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -242,9 +263,23 @@ fun AppsScreen(vm: MainViewModel, padding: PaddingValues) {
         Box(Modifier.padding(padding)) { SlowLoading() }
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+    Files(vm.gridView, padding = padding) {
         items(apps, key = { it.packageName }) { app ->
-            Row(
+            if (vm.gridView) Column(
+                Modifier.fillMaxWidth().clickable { picked = app }.padding(horizontal = 4.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                AppIcon(app.packageName, 52.dp)
+                Text(
+                    app.label,
+                    Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                Text(context.bytes(app.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Row(
                 Modifier.fillMaxWidth().clickable { picked = app }.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -285,16 +320,16 @@ fun AppsScreen(vm: MainViewModel, padding: PaddingValues) {
 }
 
 @Composable
-private fun AppIcon(packageName: String) {
+private fun AppIcon(packageName: String, size: Dp = 42.dp) {
     val context = LocalContext.current
     val icon by produceState<ImageBitmap?>(null, packageName) {
         value = withContext(Dispatchers.IO) {
             try {
-                context.packageManager.getApplicationIcon(packageName).toBitmap(120, 120).asImageBitmap()
+                context.packageManager.getApplicationIcon(packageName).toBitmap(144, 144).asImageBitmap()
             } catch (_: PackageManager.NameNotFoundException) {
                 null
             }
         }
     }
-    Box(Modifier.size(42.dp)) { icon?.let { Image(it, null, Modifier.fillMaxSize()) } }
+    Box(Modifier.size(size)) { icon?.let { Image(it, null, Modifier.fillMaxSize()) } }
 }

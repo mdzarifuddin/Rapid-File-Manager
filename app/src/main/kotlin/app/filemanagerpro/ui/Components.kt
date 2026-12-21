@@ -3,13 +3,21 @@ package app.filemanagerpro.ui
 import android.content.Context
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,15 +34,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.composed
-import androidx.compose.ui.input.pointer.pointerInput
-import kotlin.math.abs
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.filemanagerpro.R
 import app.filemanagerpro.engine.FileEntry
+import app.filemanagerpro.engine.FolderInfo
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -127,10 +131,10 @@ fun FileRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FileCell(entry: FileEntry, isSelected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+fun FileCell(entry: FileEntry, isSelected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, detail: String? = null, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .background(if (isSelected) colors.primaryContainer else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClickLabel = "Select", onLongClick = onLongClick)
@@ -141,7 +145,7 @@ fun FileCell(entry: FileEntry, isSelected: Boolean, onClick: () -> Unit, onLongC
         Box {
             FileMark(entry, 60.dp)
             if (isSelected) {
-                Box(Modifier.align(Alignment.BottomEnd).background(colors.surfaceContainer, CircleShape)) {
+                Box(Modifier.align(Alignment.TopEnd).background(colors.surfaceContainer, CircleShape)) {
                     Symbol(R.drawable.ic_check_circle_fill, null, colors.primary)
                 }
             }
@@ -151,19 +155,48 @@ fun FileCell(entry: FileEntry, isSelected: Boolean, onClick: () -> Unit, onLongC
             Modifier.padding(top = 4.dp),
             style = MaterialTheme.typography.bodySmall,
             color = if (entry.isHidden) colors.onSurfaceVariant else colors.onSurface,
-            minLines = 2,
+            minLines = if (detail == null) 2 else 1,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
+        if (detail != null) {
+            Text(detail, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
+
+/** Shows files as a grid or, with a single column, as a list. */
+@Composable
+fun Files(grid: Boolean, modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(), content: LazyGridScope.() -> Unit) {
+    LazyVerticalGrid(if (grid) GridCells.Adaptive(88.dp) else GridCells.Fixed(1), modifier.fillMaxSize(), contentPadding = padding, content = content)
+}
+
+/** Something as wide as the screen between the files, such as a heading. */
+fun LazyGridScope.wide(key: Any? = null, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
+
+/** One file in either view. [short] is the detail that fits under a grid cell. */
+@Composable
+fun FileItem(grid: Boolean, entry: FileEntry, detail: String, short: String?, isSelected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit = onClick) {
+    if (grid) FileCell(entry, isSelected, onClick, onLongClick, short) else FileRow(entry, detail, isSelected, onClick, onLongClick)
+}
+
+@Composable
+fun ViewButton(vm: MainViewModel) = SymbolButton(
+    if (vm.gridView) R.drawable.ic_view_list else R.drawable.ic_grid_view,
+    if (vm.gridView) "View as list" else "View as grid",
+    vm::toggleView,
+)
 
 @Composable
 fun fileDetail(entry: FileEntry): String {
     val context = LocalContext.current
-    return remember(entry) {
-        if (entry.isDirectory) day(entry.modified) else "${context.bytes(entry.size)}  ·  ${day(entry.modified)}"
+    val info = folderInfo(entry)
+    return remember(entry, info) {
+        if (entry.isDirectory) {
+            val count = info?.count?.let { if (it >= FolderInfo.MOST) "$it+ items" else MainViewModel.items(it) }
+            listOfNotNull(count, day(entry.modified)).joinToString("  ·  ")
+        } else "${context.bytes(entry.size)}  ·  ${day(entry.modified)}"
     }
 }
 
@@ -216,16 +249,19 @@ fun SearchField(query: String, onChange: (String) -> Unit) {
 
 /** Open tabs: the current one as a labelled pill, the others as small symbols beside it. */
 @Composable
-fun TabStrip(tabs: List<Pair<String, Int>>, current: Int, onSwitch: (Int) -> Unit, onClose: () -> Unit) {
+fun TabStrip(ids: List<Int>, tabs: List<Pair<String, Int>>, current: Int, onSwitch: (Int) -> Unit, onClose: () -> Unit) {
     val state = rememberLazyListState()
     LaunchedEffect(current, tabs.size) { state.animateScrollToItem((current - 1).coerceAtLeast(0)) }
     LazyRow(state = state, verticalAlignment = Alignment.CenterVertically) {
-        itemsIndexed(tabs) { i, (label, icon) ->
-            if (i == current) {
-                Pill(label, icon, if (i == 0) null else onClose)
-            } else {
-                IconButton({ onSwitch(i) }, Modifier.size(40.dp)) {
-                    Icon(painterResource(icon), "Switch to $label", Modifier.size(20.dp), Frame.quiet)
+        itemsIndexed(tabs, key = { i, _ -> ids[i] }) { i, (label, icon) ->
+            // The pill grows and shrinks as tabs change instead of jumping.
+            Box(Modifier.animateItem().animateContentSize(spring(stiffness = Spring.StiffnessMedium))) {
+                if (i == current) {
+                    Pill(label, icon, if (i == 0) null else onClose)
+                } else {
+                    IconButton({ onSwitch(i) }, Modifier.size(40.dp)) {
+                        Icon(painterResource(icon), "Switch to $label", Modifier.size(20.dp), Frame.quiet)
+                    }
                 }
             }
         }
@@ -249,22 +285,6 @@ private fun Pill(label: String, icon: Int, onClose: (() -> Unit)?) {
         )
         if (onClose != null) {
             IconButton(onClose, Modifier.size(40.dp)) { Icon(painterResource(R.drawable.ic_close), "Close tab", Modifier.size(18.dp), Frame.quiet) }
-        }
-    }
-}
-
-/** A sideways swipe moves one tab over: [onSwipe] gets +1 or -1. */
-fun Modifier.swipeTabs(enabled: Boolean, onSwipe: (Int) -> Unit): Modifier = composed {
-    val action by rememberUpdatedState(onSwipe)
-    if (!enabled) return@composed Modifier
-    pointerInput(Unit) {
-        var moved = 0f
-        detectHorizontalDragGestures(
-            onDragStart = { moved = 0f },
-            onDragEnd = { if (abs(moved) > 72.dp.toPx()) action(if (moved < 0) 1 else -1) },
-        ) { change, amount ->
-            change.consume()
-            moved += amount
         }
     }
 }
