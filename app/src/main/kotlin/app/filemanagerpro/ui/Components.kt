@@ -15,9 +15,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,9 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
@@ -37,8 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.filemanagerpro.R
 import app.filemanagerpro.engine.FileEntry
-import coil3.compose.AsyncImage
-import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -50,8 +47,6 @@ fun day(millis: Long): String = DayFormat.format(Instant.ofEpochMilli(millis).at
 fun dayTime(millis: Long): String = DayTimeFormat.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
 fun Context.bytes(n: Long): String = Formatter.formatShortFileSize(this, n)
 
-private val Pictures = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif", "mp4", "mkv", "webm", "3gp", "mov")
-
 @Composable
 fun Symbol(@DrawableRes id: Int, description: String?, tint: Color = MaterialTheme.colorScheme.onSurface, modifier: Modifier = Modifier) {
     Icon(painterResource(id), description, modifier.size(24.dp), tint)
@@ -59,31 +54,8 @@ fun Symbol(@DrawableRes id: Int, description: String?, tint: Color = MaterialThe
 
 @Composable
 fun SymbolButton(@DrawableRes id: Int, description: String, onClick: () -> Unit) {
-    IconButton(onClick) { Symbol(id, description) }
-}
-
-/** Folder symbol, picture thumbnail, or the file's extension in a small tile. */
-@Composable
-fun FileMark(entry: FileEntry) {
-    val shape = RoundedCornerShape(6.dp)
-    if (entry.isDirectory) {
-        Box(Modifier.size(40.dp), Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_folder_fill), null, Modifier.size(34.dp), MaterialTheme.colorScheme.primary)
-        }
-        return
-    }
-    Box(Modifier.size(40.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
-        val ext = entry.extension
-        if (ext.isEmpty() || ext.length > 4) {
-            Symbol(R.drawable.ic_draft, null, MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            Text(ext.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        }
-        if (ext in Pictures) {
-            // Drawn over the extension, which stays visible if the picture can't be read.
-            AsyncImage(remember(entry.path) { File(entry.path) }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
-    }
+    // Follows the colour of the bar it sits in.
+    IconButton(onClick) { Symbol(id, description, LocalContentColor.current) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -109,7 +81,7 @@ fun FileRow(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (isSelected) {
-            Box(Modifier.size(40.dp), Alignment.Center) { Symbol(R.drawable.ic_check_circle_fill, null, colors.primary) }
+            Box(Modifier.size(44.dp), Alignment.Center) { Symbol(R.drawable.ic_check_circle_fill, null, colors.primary) }
         } else {
             FileMark(entry)
         }
@@ -123,6 +95,40 @@ fun FileRow(
             )
             Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun FileCell(entry: FileEntry, isSelected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(if (isSelected) colors.primaryContainer else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClickLabel = "Select", onLongClick = onLongClick)
+            .semantics { selected = isSelected }
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box {
+            FileMark(entry, 60.dp)
+            if (isSelected) {
+                Box(Modifier.align(Alignment.BottomEnd).background(colors.surfaceContainer, CircleShape)) {
+                    Symbol(R.drawable.ic_check_circle_fill, null, colors.primary)
+                }
+            }
+        }
+        Text(
+            entry.name,
+            Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (entry.isHidden) colors.onSurfaceVariant else colors.onSurface,
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

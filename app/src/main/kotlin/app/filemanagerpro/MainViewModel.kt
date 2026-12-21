@@ -82,6 +82,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var showHidden by mutableStateOf(prefs.getBoolean("hidden", false))
         private set
 
+    var gridView by mutableStateOf(prefs.getBoolean("grid", true))
+        private set
+
     /** Selected paths. A state map, so toggling one row redraws only that row. */
     val selected = mutableStateMapOf<String, FileEntry>()
     val messages = Channel<Message>(Channel.BUFFERED)
@@ -175,6 +178,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         order = SortOrder(key, if (order.key == key) !order.descending else firstDescending)
         prefs.edit { putString("sort", order.key.name).putBoolean("descending", order.descending) }
         refresh()
+    }
+
+    fun toggleView() {
+        gridView = !gridView
+        prefs.edit { putBoolean("grid", gridView) }
+    }
+
+    /** From the side menu: the target opens directly above Home. */
+    fun goTo(target: Screen) {
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        if (target != Screen.Home) stack.add(target)
+        show()
     }
 
     fun toggleHidden() {

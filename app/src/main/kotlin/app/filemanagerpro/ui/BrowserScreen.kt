@@ -1,5 +1,6 @@
 package app.filemanagerpro.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
@@ -22,6 +26,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,21 +68,25 @@ fun BrowserScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEntr
             is Content.Ready -> if (content.items.isEmpty()) {
                 Notice(if (screen is Screen.Folder) "This folder is empty" else "Nothing here yet", null)
             } else {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = padding.calculateBottomPadding())) {
-                    items(content.items, key = { it.path }, contentType = { it.isDirectory }) { entry ->
-                        FileRow(
-                            entry = entry,
-                            detail = fileDetail(entry),
-                            isSelected = vm.selected.containsKey(entry.path),
-                            onClick = {
-                                when {
-                                    vm.selected.isNotEmpty() -> vm.toggle(entry)
-                                    entry.isDirectory -> vm.open(Screen.Folder(entry.path))
-                                    else -> openFile(entry)
-                                }
-                            },
-                            onLongClick = { vm.toggle(entry) },
-                        )
+                val bottom = PaddingValues(bottom = padding.calculateBottomPadding())
+                val click = { entry: FileEntry ->
+                    when {
+                        vm.selected.isNotEmpty() -> vm.toggle(entry)
+                        entry.isDirectory -> vm.open(Screen.Folder(entry.path))
+                        else -> openFile(entry)
+                    }
+                }
+                if (vm.gridView) {
+                    LazyVerticalGrid(GridCells.Adaptive(88.dp), Modifier.fillMaxSize(), contentPadding = bottom) {
+                        items(content.items, key = { it.path }, contentType = { it.isDirectory }) { entry ->
+                            FileCell(entry, vm.selected.containsKey(entry.path), { click(entry) }, { vm.toggle(entry) })
+                        }
+                    }
+                } else {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = bottom) {
+                        items(content.items, key = { it.path }, contentType = { it.isDirectory }) { entry ->
+                            FileRow(entry, fileDetail(entry), vm.selected.containsKey(entry.path), { click(entry) }, { vm.toggle(entry) })
+                        }
                     }
                 }
             }
@@ -102,9 +112,9 @@ private fun PathBar(path: String, drives: List<Pair<String, String>>, jumpTo: (S
     val parts = path.removePrefix(root).split('/').filter { it.isNotEmpty() }
     val scroll = rememberScrollState()
     LaunchedEffect(path, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-    Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().background(Frame.path).horizontalScroll(scroll).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         for (i in -1..parts.lastIndex) {
-            if (i >= 0) Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp), MaterialTheme.colorScheme.outline)
+            if (i >= 0) Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(18.dp), Color.White)
             val last = i == parts.lastIndex
             val target = root.trimEnd('/') + parts.take(i + 1).joinToString("") { "/$it" }
             Box(
@@ -114,21 +124,18 @@ private fun PathBar(path: String, drives: List<Pair<String, String>>, jumpTo: (S
                 Text(
                     if (i < 0) rootName else parts[i],
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (last) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                    color = Color.White,
                     maxLines = 1,
                 )
             }
         }
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
-fun SortMenu(order: SortOrder, onSort: (SortKey) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+private fun SortMenu(open: Boolean, order: SortOrder, close: () -> Unit, onSort: (SortKey) -> Unit) {
     Box {
-        SymbolButton(R.drawable.ic_sort, "Sort") { open = true }
-        DropdownMenu(open, { open = false }) {
+        DropdownMenu(open, close) {
             for (key in SortKey.entries) {
                 val label = when (key) {
                     SortKey.NAME -> "Name"
@@ -152,7 +159,7 @@ fun SortMenu(order: SortOrder, onSort: (SortKey) -> Unit) {
                         }
                     },
                     trailingIcon = { if (direction != null) Symbol(R.drawable.ic_check, null, MaterialTheme.colorScheme.primary) },
-                    onClick = { onSort(key); open = false },
+                    onClick = { onSort(key); close() },
                 )
             }
         }
@@ -160,11 +167,33 @@ fun SortMenu(order: SortOrder, onSort: (SortKey) -> Unit) {
 }
 
 @Composable
-private fun BottomPanel(content: @Composable () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+private fun BottomPanel(colored: Boolean = false, content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(color = if (colored) Frame.bar else colors.surfaceContainer, contentColor = if (colored) Frame.text else colors.onSurface) {
         Column {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (!colored) HorizontalDivider(color = colors.outlineVariant)
             Box(Modifier.navigationBarsPadding()) { content() }
+        }
+    }
+}
+
+/** The everyday tools for a folder, always within thumb reach. */
+@Composable
+fun FolderBar(vm: MainViewModel, onNewFolder: () -> Unit) {
+    var sorting by remember { mutableStateOf(false) }
+    BottomPanel(colored = true) {
+        Row(Modifier.fillMaxWidth()) {
+            if (vm.screen is Screen.Folder) Action(R.drawable.ic_create_new_folder, "New", onClick = onNewFolder)
+            Action(R.drawable.ic_refresh, "Refresh", onClick = vm::refresh)
+            Box(Modifier.weight(1f)) {
+                Row { Action(R.drawable.ic_sort, "Sort") { sorting = true } }
+                SortMenu(sorting, vm.order, { sorting = false }, vm::sortBy)
+            }
+            if (vm.gridView) {
+                Action(R.drawable.ic_view_list, "List", onClick = vm::toggleView)
+            } else {
+                Action(R.drawable.ic_grid_view, "Grid", onClick = vm::toggleView)
+            }
         }
     }
 }
@@ -173,7 +202,7 @@ private fun BottomPanel(content: @Composable () -> Unit) {
 fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit, onShare: () -> Unit) {
     val entries = vm.selected.values
     var more by remember { mutableStateOf(false) }
-    BottomPanel {
+    BottomPanel(colored = true) {
         Row(Modifier.fillMaxWidth()) {
             Action(R.drawable.ic_content_copy, "Copy") { vm.toClipboard(move = false) }
             Action(R.drawable.ic_content_cut, "Cut") { vm.toClipboard(move = true) }
@@ -197,7 +226,7 @@ fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit,
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.Action(icon: Int, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f)
+    val color = LocalContentColor.current.copy(alpha = if (enabled) 1f else 0.4f)
     Column(
         Modifier.weight(1f).clickable(enabled = enabled, role = Role.Button, onClick = onClick).heightIn(min = 60.dp).padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),

@@ -55,6 +55,11 @@ enum class Category(val label: String, val icon: Int, val where: String) {
     VIDEOS("Videos", R.drawable.ic_movie, "${FileColumns.MEDIA_TYPE}=${FileColumns.MEDIA_TYPE_VIDEO}"),
     AUDIO("Audio", R.drawable.ic_music_note, "${FileColumns.MEDIA_TYPE}=${FileColumns.MEDIA_TYPE_AUDIO}"),
     DOCUMENTS("Documents", R.drawable.ic_description, "${FileColumns.MEDIA_TYPE}=${FileColumns.MEDIA_TYPE_DOCUMENT}"),
+    ARCHIVES(
+        "Archives",
+        R.drawable.ic_folder_zip,
+        listOf("zip", "rar", "7z", "tar", "gz").joinToString(" OR ", "(", ")") { "${FileColumns.DISPLAY_NAME} LIKE '%.$it'" },
+    ),
     APKS("APKs", R.drawable.ic_android, "${FileColumns.DISPLAY_NAME} LIKE '%.apk'"),
 }
 

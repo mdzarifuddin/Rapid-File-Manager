@@ -5,30 +5,35 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -37,11 +42,14 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -58,19 +66,21 @@ import app.filemanagerpro.ui.ConflictDialog
 import app.filemanagerpro.ui.DetailsDialog
 import app.filemanagerpro.ui.FailuresDialog
 import app.filemanagerpro.ui.FileRow
+import app.filemanagerpro.ui.FolderBar
+import app.filemanagerpro.ui.Frame
 import app.filemanagerpro.ui.HomeScreen
-import app.filemanagerpro.ui.MenuRow
 import app.filemanagerpro.ui.NameDialog
 import app.filemanagerpro.ui.Notice
 import app.filemanagerpro.ui.OperationBar
 import app.filemanagerpro.ui.PasteBar
 import app.filemanagerpro.ui.SelectionBar
+import app.filemanagerpro.ui.SideMenu
 import app.filemanagerpro.ui.SlowLoading
-import app.filemanagerpro.ui.SortMenu
 import app.filemanagerpro.ui.SymbolButton
 import app.filemanagerpro.ui.bytes
 import app.filemanagerpro.ui.day
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 
 private sealed interface Dialog {
@@ -87,7 +97,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // White status bar icons: the bar behind them is always dark.
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         setContent { AppTheme { if (vm.hasAccess) Main() else Welcome() } }
     }
 
@@ -98,7 +109,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Welcome() {
-        Scaffold { padding ->
+        Scaffold(topBar = { Box(Modifier.fillMaxWidth().background(Frame.bar).statusBarsPadding()) }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(24.dp)) {
                 Text("File Manager Pro", Modifier.padding(top = 48.dp), style = MaterialTheme.typography.headlineSmall)
                 Text(
@@ -128,9 +139,12 @@ class MainActivity : ComponentActivity() {
         val snackbar = remember { SnackbarHostState() }
         val savedScroll = rememberSaveableStateHolder()
         var dialog by remember { mutableStateOf<Dialog?>(null) }
+        val drawer = rememberDrawerState(DrawerValue.Closed)
+        val scope = rememberCoroutineScope()
         val selecting = vm.selected.isNotEmpty()
 
         BackHandler(selecting || vm.stack.size > 1, vm::back)
+        BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
         LaunchedEffect(Unit) {
             for (m in vm.messages) {
                 val result = snackbar.showSnackbar(m.text, if (m.undo != null) "Undo" else null, duration = SnackbarDuration.Short)
@@ -145,56 +159,71 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            if (selecting) "${vm.selected.size} selected" else title(screen),
-                            maxLines = 1,
-                            overflow = TextOverflow.MiddleEllipsis,
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                    },
-                    navigationIcon = {
-                        if (selecting) SymbolButton(R.drawable.ic_close, "Clear selection", vm::back)
-                        else if (vm.stack.size > 1) SymbolButton(R.drawable.ic_arrow_back, "Back", vm::back)
-                    },
-                    actions = {
-                        when {
-                            selecting -> SymbolButton(R.drawable.ic_select_all, "Select all", vm::toggleAll)
-                            screen is Screen.Folder || screen is Screen.Media -> {
-                                SortMenu(vm.order, vm::sortBy)
-                                if (screen is Screen.Folder) FolderMenu { dialog = Dialog.NewFolder }
-                            }
-                            screen == Screen.Bin && !vm.binItems.isNullOrEmpty() ->
-                                TextButton({ dialog = Dialog.Purge(vm.binItems.orEmpty()) }) { Text("Empty bin") }
-                        }
-                    },
-                )
-            },
-            bottomBar = {
-                val running = op
-                val clip = vm.clipboard
-                when {
-                    selecting -> SelectionBar(
-                        vm,
-                        onRename = { dialog = Dialog.Rename(vm.selected.values.first()) },
-                        onDetails = { dialog = Dialog.Details(vm.selected.values.toList()) },
-                        onShare = { share(vm.selected.values.toList()) },
-                    )
-                    running != null -> OperationBar(running, vm::cancelOperation)
-                    clip != null && screen is Screen.Folder -> PasteBar(clip, vm::clearClipboard, vm::paste)
+        ModalNavigationDrawer(
+            drawerState = drawer,
+            gesturesEnabled = !selecting,
+            drawerContent = {
+                SideMenu(vm.home, screen, vm.showHidden, { scope.launch { drawer.close() }; vm.toggleHidden() }) {
+                    scope.launch { drawer.close() }
+                    vm.goTo(it)
                 }
             },
-            snackbarHost = { SnackbarHost(snackbar) },
-        ) { padding ->
-            // Remembers the scroll position of every folder on the way back.
-            savedScroll.SaveableStateProvider("${vm.stack.size}:$screen") {
-                when (screen) {
-                    Screen.Home -> HomeScreen(vm.home, padding, vm::open, ::openFile)
-                    Screen.Bin -> BinScreen(padding) { dialog = Dialog.Bin(it) }
-                    else -> BrowserScreen(vm, padding, ::openFile)
+        ) {
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                if (selecting) "${vm.selected.size} selected" else title(screen),
+                                maxLines = 1,
+                                overflow = TextOverflow.MiddleEllipsis,
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                        },
+                        navigationIcon = {
+                            if (selecting) SymbolButton(R.drawable.ic_close, "Clear selection", vm::back)
+                            else SymbolButton(R.drawable.ic_menu, "Menu") { scope.launch { drawer.open() } }
+                        },
+                        actions = {
+                            when {
+                                selecting -> SymbolButton(R.drawable.ic_select_all, "Select all", vm::toggleAll)
+                                screen == Screen.Bin && !vm.binItems.isNullOrEmpty() ->
+                                    TextButton({ dialog = Dialog.Purge(vm.binItems.orEmpty()) }) { Text("Empty bin", color = Frame.text) }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Frame.bar,
+                            scrolledContainerColor = Frame.bar,
+                            navigationIconContentColor = Frame.accent,
+                            titleContentColor = Frame.text,
+                            actionIconContentColor = Frame.text,
+                        ),
+                    )
+                },
+                bottomBar = {
+                    val running = op
+                    val clip = vm.clipboard
+                    when {
+                        selecting -> SelectionBar(
+                            vm,
+                            onRename = { dialog = Dialog.Rename(vm.selected.values.first()) },
+                            onDetails = { dialog = Dialog.Details(vm.selected.values.toList()) },
+                            onShare = { share(vm.selected.values.toList()) },
+                        )
+                        running != null -> OperationBar(running, vm::cancelOperation)
+                        clip != null && screen is Screen.Folder -> PasteBar(clip, vm::clearClipboard, vm::paste)
+                        screen is Screen.Folder || screen is Screen.Media -> FolderBar(vm) { dialog = Dialog.NewFolder }
+                    }
+                },
+                snackbarHost = { SnackbarHost(snackbar) },
+            ) { padding ->
+                // Remembers the scroll position of every folder on the way back.
+                savedScroll.SaveableStateProvider("${vm.stack.size}:$screen") {
+                    when (screen) {
+                        Screen.Home -> HomeScreen(vm.home, padding, vm::open, ::openFile)
+                        Screen.Bin -> BinScreen(padding) { dialog = Dialog.Bin(it) }
+                        else -> BrowserScreen(vm, padding, ::openFile)
+                    }
                 }
             }
         }
@@ -209,21 +238,6 @@ class MainActivity : ComponentActivity() {
         Screen.Bin -> "Recycle bin"
         is Screen.Media -> screen.category.label
         is Screen.Folder -> vm.home?.drives?.firstOrNull { it.path == screen.path }?.name ?: screen.path.substringAfterLast('/')
-    }
-
-    @Composable
-    private fun FolderMenu(onNewFolder: () -> Unit) {
-        var open by remember { mutableStateOf(false) }
-        Box {
-            SymbolButton(R.drawable.ic_more_vert, "More options") { open = true }
-            DropdownMenu(open, { open = false }) {
-                MenuRow("New folder", R.drawable.ic_create_new_folder) { open = false; onNewFolder() }
-                MenuRow(
-                    if (vm.showHidden) "Don't show hidden files" else "Show hidden files",
-                    if (vm.showHidden) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
-                ) { open = false; vm.toggleHidden() }
-            }
-        }
     }
 
     @Composable

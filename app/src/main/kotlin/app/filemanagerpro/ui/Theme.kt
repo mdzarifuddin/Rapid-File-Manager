@@ -12,46 +12,46 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 private val Light = lightColorScheme(
-    primary = Color(0xFF0F6B5E),
+    primary = Color(0xFF14739F),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCEBE7),
-    onPrimaryContainer = Color(0xFF0A3F37),
-    secondaryContainer = Color(0xFFDCEBE7),
-    onSecondaryContainer = Color(0xFF0A3F37),
-    background = Color(0xFFFAFBFA),
-    onBackground = Color(0xFF181C1B),
-    surface = Color(0xFFFAFBFA),
-    onSurface = Color(0xFF181C1B),
-    surfaceVariant = Color(0xFFE9EDEB),
-    onSurfaceVariant = Color(0xFF55605C),
-    surfaceContainerLow = Color(0xFFF3F5F4),
-    surfaceContainer = Color(0xFFF0F3F1),
+    primaryContainer = Color(0xFFCDE9F6),
+    onPrimaryContainer = Color(0xFF0A3E57),
+    secondaryContainer = Color(0xFFCDE9F6),
+    onSecondaryContainer = Color(0xFF0A3E57),
+    background = Color(0xFFEFEFEF),
+    onBackground = Color(0xFF1B1C1D),
+    surface = Color(0xFFEFEFEF),
+    onSurface = Color(0xFF1B1C1D),
+    surfaceVariant = Color(0xFFDEDEDE),
+    onSurfaceVariant = Color(0xFF5A5F63),
+    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFFFFFFF),
     surfaceContainerHigh = Color(0xFFFFFFFF),
-    surfaceContainerHighest = Color(0xFFE9EDEB),
-    outline = Color(0xFF7A8581),
-    outlineVariant = Color(0xFFDDE2E0),
+    surfaceContainerHighest = Color(0xFFDEDEDE),
+    outline = Color(0xFF7F8488),
+    outlineVariant = Color(0xFFD9D9D9),
     error = Color(0xFFB3261E),
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFF74C7B8),
-    onPrimary = Color(0xFF05302A),
-    primaryContainer = Color(0xFF1D3A35),
-    onPrimaryContainer = Color(0xFFC3E6DF),
-    secondaryContainer = Color(0xFF1D3A35),
-    onSecondaryContainer = Color(0xFFC3E6DF),
-    background = Color(0xFF121514),
-    onBackground = Color(0xFFE3E7E5),
-    surface = Color(0xFF121514),
-    onSurface = Color(0xFFE3E7E5),
-    surfaceVariant = Color(0xFF262B29),
-    onSurfaceVariant = Color(0xFFA3AEA9),
-    surfaceContainerLow = Color(0xFF181C1A),
-    surfaceContainer = Color(0xFF1B1F1D),
-    surfaceContainerHigh = Color(0xFF232826),
-    surfaceContainerHighest = Color(0xFF2C3230),
-    outline = Color(0xFF84908B),
-    outlineVariant = Color(0xFF2B312F),
+    primary = Color(0xFF5CC4F0),
+    onPrimary = Color(0xFF04324A),
+    primaryContainer = Color(0xFF1B4256),
+    onPrimaryContainer = Color(0xFFC9EBFA),
+    secondaryContainer = Color(0xFF1B4256),
+    onSecondaryContainer = Color(0xFFC9EBFA),
+    background = Color(0xFF1C1D1E),
+    onBackground = Color(0xFFE3E7EB),
+    surface = Color(0xFF1C1D1E),
+    onSurface = Color(0xFFE3E7EB),
+    surfaceVariant = Color(0xFF35383A),
+    onSurfaceVariant = Color(0xFFAEB3B7),
+    surfaceContainerLow = Color(0xFF262829),
+    surfaceContainer = Color(0xFF262829),
+    surfaceContainerHigh = Color(0xFF2E3132),
+    surfaceContainerHighest = Color(0xFF3A3D3F),
+    outline = Color(0xFF84909C),
+    outlineVariant = Color(0xFF3A3D3F),
     error = Color(0xFFF2B8B5),
 )
 
@@ -71,6 +71,18 @@ private val Type = Typography(
     labelMedium = style(12, 16, FontWeight.Medium),
     labelSmall = style(11, 14, FontWeight.Medium),
 )
+
+/** Fixed colours of the frame around the files, the same in light and dark mode. */
+object Frame {
+    val bar = Color(0xFF2B2D2E)
+    val menu = Color(0xFF45484A)
+    val menuGroup = Color(0xFF3A3D3F)
+    val line = Color(0xFF55595B)
+    val path = Color(0xFF1A7DB3)
+    val accent = Color(0xFF5CC4F0)
+    val quiet = Color(0xFFC2C6C8)
+    val text = Color.White
+}
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
