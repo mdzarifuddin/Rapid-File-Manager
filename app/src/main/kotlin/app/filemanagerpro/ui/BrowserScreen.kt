@@ -47,7 +47,9 @@ import androidx.compose.ui.unit.dp
 import app.filemanagerpro.Clipboard
 import app.filemanagerpro.Content
 import app.filemanagerpro.Drive
+import app.filemanagerpro.EditActivity
 import app.filemanagerpro.MainViewModel
+import app.filemanagerpro.engine.ArchiveNames
 import app.filemanagerpro.R
 import app.filemanagerpro.RunningOp
 import app.filemanagerpro.Screen
@@ -201,7 +203,7 @@ private fun BottomPanel(colored: Boolean = false, content: @Composable () -> Uni
 }
 
 @Composable
-fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit, onNewTab: () -> Unit, onCompress: () -> Unit, onExtract: () -> Unit, onOpenWith: () -> Unit, onShare: () -> Unit) {
+fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit, onNewTab: () -> Unit, onCompress: () -> Unit, onExtract: () -> Unit, onOpenWith: () -> Unit, onShare: () -> Unit, onEdit: () -> Unit, onVault: () -> Unit) {
     val entries = vm.selected.values
     var more by remember { mutableStateOf(false) }
     BottomPanel(colored = true) {
@@ -209,7 +211,7 @@ fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit,
             Action(R.drawable.ic_content_copy, "Copy") { vm.toClipboard(move = false) }
             Action(R.drawable.ic_content_cut, "Cut") { vm.toClipboard(move = true) }
             Action(R.drawable.ic_delete, "Delete", onClick = vm::deleteSelected)
-            Action(R.drawable.ic_edit, "Rename", enabled = entries.size == 1, onClick = onRename)
+            Action(R.drawable.ic_edit, "Rename", onClick = onRename)
             Action(R.drawable.ic_share, "Share", onClick = onShare)
             Box(Modifier.weight(1f)) {
                 Row { Action(R.drawable.ic_more_vert, "More") { more = true } }
@@ -222,8 +224,12 @@ fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit,
                     if (entries.singleOrNull()?.isDirectory == true) {
                         MenuRow("Open in new tab", R.drawable.ic_add) { more = false; onNewTab() }
                     }
-                    if (entries.singleOrNull()?.extension == "zip") MenuRow("Extract", R.drawable.ic_folder_zip) { more = false; onExtract() }
+                    if (entries.singleOrNull()?.let { !it.isDirectory && ArchiveNames.isArchive(it.name) } == true) MenuRow("Extract", R.drawable.ic_folder_zip) { more = false; onExtract() }
                     MenuRow("Compress to ZIP", R.drawable.ic_folder_zip) { more = false; onCompress() }
+                    if (entries.singleOrNull()?.let { !it.isDirectory && EditActivity.canEdit(it.extension) } == true) {
+                        MenuRow("Edit text", R.drawable.ic_edit) { more = false; onEdit() }
+                    }
+                    if (entries.none { it.isDirectory }) MenuRow("Move to vault", R.drawable.ic_lock) { more = false; onVault() }
                     if (entries.singleOrNull()?.isDirectory == false) {
                         MenuRow("Open with another app", R.drawable.ic_android) { more = false; onOpenWith() }
                     }

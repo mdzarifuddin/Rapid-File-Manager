@@ -12,7 +12,10 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.filemanagerpro.engine.ArchiveNames
+import app.filemanagerpro.engine.BatchRename
 import app.filemanagerpro.engine.BinItem
+import app.filemanagerpro.engine.DuplicateGroup
 import app.filemanagerpro.engine.Failure
 import app.filemanagerpro.engine.FileEntry
 import app.filemanagerpro.engine.FileOps
@@ -23,11 +26,15 @@ import app.filemanagerpro.engine.OpResult
 import app.filemanagerpro.engine.Search
 import app.filemanagerpro.engine.SortKey
 import app.filemanagerpro.engine.SortOrder
+import app.filemanagerpro.engine.Vault
+import app.filemanagerpro.engine.VaultItem
+import app.filemanagerpro.engine.VaultLockedException
 import app.filemanagerpro.engine.ZipContents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,6 +54,8 @@ sealed interface Screen {
     data object Cleaner : Screen
     data object Bookmarks : Screen
     data object Apps : Screen
+    data object Duplicates : Screen
+    data object Vault : Screen
 
     /** Inside the ZIP [path], at [folder]; empty is its top level. */
     data class Zip(val path: String, val folder: String = "") : Screen
@@ -82,10 +91,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as App
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    val tabs = mutableStateListOf(Tab(0, Screen.Home))
+    /** Home, and the places that were open last time. */
+    val tabs = mutableStateListOf(Tab(0, Screen.Home)).apply {
+        prefs.getString("tabs", "").orEmpty().split('\n').mapNotNull(::savedScreen).distinct().take(MAX_SAVED_TABS).forEachIndexed { i, s -> add(Tab(i + 1, s)) }
+    }
     var current by mutableStateOf(0)
         private set
-    private var nextTabId = 1
+    private var nextTabId = MAX_SAVED_TABS + 1
     val tab: Tab get() = tabs[current]
     private val stack get() = tab.stack
     val screen: Screen get() = stack.last()
@@ -131,6 +143,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var apps by mutableStateOf<List<AppItem>?>(null)
         private set
 
+    var duplicates by mutableStateOf<List<DuplicateGroup>?>(null)
+        private set
+    var duplicateProgress by mutableStateOf(0 to 0)
+        private set
+
+    val vaultOpen: Boolean get() = app.vaultOpen
+    var vaultState by mutableStateOf<Vault.State?>(null)
+        private set
+    var vaultItems by mutableStateOf<List<VaultItem>?>(null)
+        private set
+    var vaultBusy by mutableStateOf(false)
+        private set
+    var vaultProblem by mutableStateOf<String?>(null)
+    var newRecoveryKey by mutableStateOf<String?>(null)
+        private set
+
+    /** Files waiting for the vault to be unlocked. */
+    var toVault by mutableStateOf<List<String>>(emptyList())
+        private set
+
     var zip by mutableStateOf<ZipContents?>(null)
         private set
 
@@ -139,6 +171,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Files to show once they have been taken out of a ZIP. */
     val toOpen = Channel<FileEntry>(Channel.BUFFERED)
+    val toEdit = Channel<String>(Channel.BUFFERED)
 
     /** Selected paths. A state map, so toggling one row redraws only that row. */
     val selected = mutableStateMapOf<String, FileEntry>()
@@ -146,6 +179,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val operation = app.operations.running
 
     private var loading: kotlinx.coroutines.Job? = null
+    private var loadingFor: Screen? = null
 
     // Navigation
 
@@ -209,6 +243,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun show() {
         selected.clear()
+        saveTabs()
+        if (screen != Screen.Vault) toVault = emptyList()
+        vaultItems = null
+        vaultProblem = null
         content = Content.Loading
         binItems = null
         binSize = null
@@ -271,9 +309,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refresh() = refresh(typing = false)
 
+    /** Only folders and simple screens come back: the vault, archives and searches start fresh. */
+    private fun saveTabs() {
+        val lines = tabs.drop(1).mapNotNull {
+            when (val s = it.stack.last()) {
+                is Screen.Folder -> "folder:${s.path}"
+                is Screen.Media -> "media:${s.category.name}"
+                Screen.Apps -> "apps:"
+                Screen.Bookmarks -> "bookmarks:"
+                else -> null
+            }
+        }.filter { '\n' !in it }
+        prefs.edit { putString("tabs", lines.joinToString("\n")) }
+    }
+
+    private fun savedScreen(line: String): Screen? {
+        val value = line.substringAfter(':')
+        return when (line.substringBefore(':')) {
+            "folder" -> Screen.Folder(value).takeIf { File(value).isDirectory }
+            "media" -> Category.entries.firstOrNull { it.name == value }?.let { Screen.Media(it) }
+            "apps" -> Screen.Apps
+            "bookmarks" -> Screen.Bookmarks
+            else -> null
+        }
+    }
+
     private fun refresh(typing: Boolean) {
-        loading?.cancel()
         val target = screen
+        // Comparing files can take a while; coming back to the app must not start it over.
+        if (target == Screen.Duplicates && loadingFor == target && loading?.isActive == true) return
+        loading?.cancel()
+        loadingFor = target
         loading = viewModelScope.launch {
             when (target) {
                 Screen.Home -> home = withContext(Dispatchers.IO) {
@@ -291,6 +357,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 is Screen.Search -> runSearch(target, typing)
                 Screen.Bookmarks -> {}
+                Screen.Duplicates -> {
+                    val known = duplicates
+                    if (known == null) duplicateProgress = 0 to 0
+                    duplicates = withContext(Dispatchers.IO) {
+                        val context = currentCoroutineContext()
+                        known?.map { g -> DuplicateGroup(g.files.filter { File(it.path).exists() }) }?.filter { it.files.size > 1 }
+                            ?: app.duplicates.scan(app.drives.list().map { Paths.get(it.path) }, { context.isActive }) { done, total ->
+                                duplicateProgress = done to total
+                            }.also { context.ensureActive() }
+                    }
+                }
+                Screen.Vault -> {
+                    vaultState = withContext(Dispatchers.IO) { app.vault.state() }
+                    vaultItems = if (!app.vaultOpen) null else withContext(Dispatchers.IO) {
+                        try {
+                            app.vault.list()
+                        } catch (_: VaultLockedException) {
+                            null
+                        }
+                    }
+                }
                 is Screen.Zip -> {
                     zip = null
                     try {
@@ -382,6 +469,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (selected.size == items.size) selected.clear() else selected.putAll(items.associateBy { it.path })
     }
 
+    /** In the order they are shown, which is the order numbers are given in. */
+    fun selectedInOrder(): List<FileEntry> {
+        val shown = (content as? Content.Ready)?.items.orEmpty().filter { it.path in selected }
+        return if (shown.size == selected.size) shown else selected.values.toList()
+    }
+
     fun toClipboard(move: Boolean) {
         clipboard = Clipboard(selected.keys.toList(), move)
         selected.clear()
@@ -444,7 +537,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val name = path.fileName.toString()
         selected.clear()
         run("Extracting $name", "extracted") {
-            app.zip.extract(path, path.parent, it, password, if (newFolder) name.substringBeforeLast('.') else null)
+            app.zip.extract(path, path.parent, it, password, if (newFolder) ArchiveNames.stem(name) else null)
         }
     }
 
@@ -489,6 +582,128 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun batchRename(entries: List<FileEntry>, rule: BatchRename.Rule) {
+        selected.clear()
+        run("Renaming ${items(entries.size)}", "renamed") { app.batchRename.rename(entries, rule, it) }
+    }
+
+    // Duplicates
+
+    fun scanDuplicates() {
+        loading?.cancel()
+        duplicates = null
+        refresh()
+    }
+
+    fun removeDuplicates(groups: List<DuplicateGroup>, ticked: Set<String>) {
+        run("Removing ${items(ticked.size)}", "moved to the recycle bin") { app.duplicates.remove(groups, ticked, it) }
+    }
+
+    // Vault
+
+    /** Checks a PIN or makes keys, which is slow on purpose. */
+    private fun vaultStep(step: () -> String?) {
+        if (vaultBusy) return
+        vaultBusy = true
+        vaultProblem = null
+        viewModelScope.launch {
+            try {
+                vaultProblem = withContext(Dispatchers.IO) { step() }
+            } catch (e: IOException) {
+                vaultProblem = FileOps.describe(e)
+            }
+            app.vaultOpen = app.vault.isOpen
+            vaultBusy = false
+            refresh()
+            if (app.vaultOpen && toVault.isNotEmpty()) addToVault(toVault)
+        }
+    }
+
+    fun createVault(pin: String) = vaultStep {
+        val key = app.vault.create(pin)
+        viewModelScope.launch { newRecoveryKey = key }
+        null
+    }
+
+    fun recoveryKeyNoted() {
+        newRecoveryKey = null
+    }
+
+    fun unlockVault(pin: String, onWrong: () -> Unit) {
+        val wait = prefs.getLong("vaultWait", 0) - System.currentTimeMillis()
+        if (wait > 0) {
+            vaultProblem = "Too many wrong PINs. Try again in ${if (wait > 60_000) "${wait / 60_000 + 1} minutes" else "${wait / 1000 + 1} seconds"}"
+            return
+        }
+        vaultStep {
+            if (app.vault.unlock(pin)) {
+                prefs.edit { remove("vaultTries").remove("vaultWait") }
+                null
+            } else {
+                viewModelScope.launch { onWrong() }
+                val tries = prefs.getInt("vaultTries", 0) + 1
+                // Five free tries, then 30 seconds, doubling up to an hour.
+                val pause = if (tries < FREE_TRIES) 0L else (30_000L shl (tries - FREE_TRIES).coerceAtMost(7)).coerceAtMost(3_600_000L)
+                prefs.edit(commit = true) { putInt("vaultTries", tries).putLong("vaultWait", System.currentTimeMillis() + pause) }
+                "Wrong PIN"
+            }
+        }
+    }
+
+    fun recoverVault(key: String, pin: String) = vaultStep {
+        if (!app.vault.recover(key, pin)) "This recovery key isn't right"
+        else {
+            prefs.edit { remove("vaultTries").remove("vaultWait") }
+            null
+        }
+    }
+
+    fun changeVaultPin(pin: String) = vaultStep {
+        app.vault.changePin(pin)
+        say("The PIN was changed")
+        null
+    }
+
+    fun lockVault() {
+        app.lockVault()
+        refresh()
+    }
+
+    /** From the selection: goes to the vault, which asks for the PIN first when it is locked. */
+    fun moveToVault(entries: List<FileEntry>) {
+        if (entries.any { it.isDirectory }) return say("Only files can go into the vault. Open the folder and select its files")
+        val paths = entries.map { it.path }
+        selected.clear()
+        if (app.vaultOpen) addToVault(paths) else {
+            goTo(Screen.Vault)
+            toVault = paths
+        }
+    }
+
+    private fun addToVault(paths: List<String>) {
+        toVault = emptyList()
+        run("Encrypting ${items(paths.size)}", "moved to the vault") { app.vault.add(paths.map { Paths.get(it) }, it) }
+    }
+
+    fun takeOutOfVault(items: List<VaultItem>) =
+        run("Taking out ${items(items.size)}", "taken out of the vault") { app.vault.takeOut(items, Paths.get(downloadsPath), it) }
+
+    fun deleteFromVault(items: List<VaultItem>) = run("Deleting ${items(items.size)}", "deleted") { app.vault.delete(items, it) }
+
+    /** Decrypts one file into the app's private cache, which is emptied when the vault locks. */
+    fun openFromVault(item: VaultItem) {
+        app.operations.start("Opening ${item.entry.name}", { app.vault.preview(item, File(app.vaultPreviews, UUID.randomUUID().toString()).toPath(), it) }) { result ->
+            withContext(Dispatchers.Main) {
+                if (result.failures.isNotEmpty()) failures = result.failures
+                result.outputs.firstOrNull()?.let { Listing.entry(Paths.get(it)) }?.let { toOpen.trySend(it) }
+            }
+        }
+    }
+
+    fun say(text: String) {
+        messages.trySend(Message(text))
+    }
+
     fun rename(entry: FileEntry, name: String) = quick {
         app.media.update(listOf(app.ops.rename(Paths.get(entry.path), name).toString()))
         null
@@ -496,7 +711,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun createFolder(name: String) = create { app.ops.createFolder(it, name) }
 
-    fun createFile(name: String) = create { app.ops.createFile(it, name) }
+    /** A new text file opens in the editor right away. */
+    fun createFile(name: String) = create { dir ->
+        val file = app.ops.createFile(dir, name)
+        if (EditActivity.canEdit(name.substringAfterLast('.', "").lowercase())) toEdit.trySend(file.toString())
+    }
 
     /** The folder is fixed here, on the main thread: the user may move on before the work runs. */
     private fun create(make: (Path) -> Unit) {
@@ -564,6 +783,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val TYPING_PAUSE_MS = 250L
         private const val SHOW_EVERY_MS = 200L
         private const val MAX_RESULTS = 5000
+        private const val MAX_SAVED_TABS = 8
+        private const val FREE_TRIES = 5
+        private val downloadsPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path
 
         fun items(n: Int) = if (n == 1) "1 item" else "$n items"
     }

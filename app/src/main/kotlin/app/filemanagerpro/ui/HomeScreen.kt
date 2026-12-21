@@ -227,7 +227,7 @@ private fun StorageCard(drive: Drive, modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-fun SideMenu(data: HomeData?, current: Screen, showHidden: Boolean, onToggleHidden: () -> Unit, goTo: (Screen) -> Unit) {
+fun SideMenu(data: HomeData?, current: Screen, showHidden: Boolean, onToggleHidden: () -> Unit, appLock: Boolean, onToggleLock: () -> Unit, goTo: (Screen) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.width(290.dp).fillMaxHeight().background(colors.surfaceContainer).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         Column(Modifier.fillMaxWidth().background(Frame.bar).statusBarsPadding().padding(16.dp)) {
@@ -251,6 +251,7 @@ fun SideMenu(data: HomeData?, current: Screen, showHidden: Boolean, onToggleHidd
         MenuGroup("Tools") {
             Item(Shortcut("Space Analyzer", R.drawable.ic_pie_chart, Screen.Analyzer), current, goTo)
             Item(Shortcut("Cleaner", R.drawable.ic_cleaning_services, Screen.Cleaner), current, goTo)
+            Item(Shortcut("Duplicate files", R.drawable.ic_content_copy, Screen.Duplicates), current, goTo)
             Item(Shortcut("Recycle bin", R.drawable.ic_delete, Screen.Bin), current, goTo)
             MenuItem(
                 if (showHidden) "Don't show hidden files" else "Show hidden files",
@@ -258,6 +259,10 @@ fun SideMenu(data: HomeData?, current: Screen, showHidden: Boolean, onToggleHidd
                 false,
                 onToggleHidden,
             )
+        }
+        MenuGroup("Privacy") {
+            Item(Shortcut("Private vault", R.drawable.ic_lock, Screen.Vault), current, goTo)
+            MenuItem(if (appLock) "Turn off app lock" else "Turn on app lock", R.drawable.ic_smartphone, false, onToggleLock)
         }
     }
 }

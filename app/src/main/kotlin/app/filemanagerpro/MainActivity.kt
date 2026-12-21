@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.filemanagerpro.engine.ArchiveNames
 import app.filemanagerpro.engine.BinItem
 import app.filemanagerpro.engine.FileEntry
 import app.filemanagerpro.ui.AnalyzerScreen
@@ -99,7 +100,11 @@ import app.filemanagerpro.ui.SymbolButton
 import app.filemanagerpro.ui.TabStrip
 import app.filemanagerpro.ui.bytes
 import app.filemanagerpro.ui.day
+import app.filemanagerpro.ui.ChangePinDialog
+import app.filemanagerpro.ui.DuplicatesScreen
 import app.filemanagerpro.ui.NextTabHint
+import app.filemanagerpro.ui.RenameManyDialog
+import app.filemanagerpro.ui.VaultScreen
 import app.filemanagerpro.ui.rememberTabSlide
 import app.filemanagerpro.ui.slidesWith
 import kotlinx.coroutines.delay
@@ -116,14 +121,31 @@ private sealed interface Dialog {
     data class Extract(val zip: String) : Dialog
     data class OpenLocked(val zip: String, val inside: String) : Dialog
     data class Purge(val items: List<BinItem>) : Dialog
+    data class RenameMany(val entries: List<FileEntry>) : Dialog
+    data object ChangePin : Dialog
 }
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
+    private var appLock by mutableStateOf(false)
+    private val confirmLock = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != RESULT_OK) return@registerForActivityResult
+        val guard = (application as App).guard
+        guard.isOn = !guard.isOn
+        appLock = guard.isOn
+        vm.say(if (appLock) "App lock is on" else "App lock is off")
+    }
+
+    private fun toggleAppLock() {
+        if ((application as App).guard.canLock) confirmLock.launch(Intent(this, LockActivity::class.java).putExtra(LockActivity.CONFIRM, true))
+        else vm.say("Set a screen lock in your phone's settings first")
+    }
+
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appLock = (application as App).guard.isOn
         // White status bar icons: the bar behind them is always dark.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
@@ -185,6 +207,9 @@ class MainActivity : ComponentActivity() {
         }
         val slide = rememberTabSlide(vm)
         LaunchedEffect(Unit) { for (f in vm.toOpen) openFile(f) }
+        LaunchedEffect(Unit) { for (path in vm.toEdit) EditActivity.open(this@MainActivity, path) }
+        // The vault can also lock by itself, a while after the app was left.
+        LaunchedEffect(vm.vaultOpen) { if (screen == Screen.Vault) vm.refresh() }
         val isWorking = op != null && op?.question == null
         LaunchedEffect(isWorking) {
             // Only a long operation needs a notification. Never cover our own question with Android's.
@@ -199,7 +224,7 @@ class MainActivity : ComponentActivity() {
             // Sideways swipes switch tabs; the menu opens with its button.
             gesturesEnabled = drawer.isOpen,
             drawerContent = {
-                SideMenu(vm.home, screen, vm.showHidden, { scope.launch { drawer.close() }; vm.toggleHidden() }) {
+                SideMenu(vm.home, screen, vm.showHidden, { scope.launch { drawer.close() }; vm.toggleHidden() }, appLock, { scope.launch { drawer.close() }; toggleAppLock() }) {
                     scope.launch { drawer.close() }
                     vm.goTo(it)
                 }
@@ -236,6 +261,11 @@ class MainActivity : ComponentActivity() {
                                     if (screen == Screen.Bin && !vm.binItems.isNullOrEmpty()) {
                                         SymbolButton(R.drawable.ic_delete_forever, "Empty bin") { dialog = Dialog.Purge(vm.binItems.orEmpty()) }
                                     }
+                                    if (screen == Screen.Duplicates && vm.duplicates != null) SymbolButton(R.drawable.ic_refresh, "Scan again", vm::scanDuplicates)
+                                    if (screen == Screen.Vault && vm.vaultOpen) {
+                                        SymbolButton(R.drawable.ic_edit, "Change PIN") { dialog = Dialog.ChangePin }
+                                        SymbolButton(R.drawable.ic_lock, "Lock vault", vm::lockVault)
+                                    }
                                     ViewButton(vm)
                                 }
                             }
@@ -255,7 +285,9 @@ class MainActivity : ComponentActivity() {
                     when {
                         selecting -> SelectionBar(
                             vm,
-                            onRename = { dialog = Dialog.Rename(vm.selected.values.first()) },
+                            onRename = { vm.selected.values.toList().let { dialog = if (it.size == 1) Dialog.Rename(it[0]) else Dialog.RenameMany(vm.selectedInOrder()) } },
+                            onEdit = { EditActivity.open(this@MainActivity, vm.selected.keys.first()); vm.selected.clear() },
+                            onVault = { vm.moveToVault(vm.selected.values.toList()) },
                             onDetails = { dialog = Dialog.Details(vm.selected.values.toList()) },
                             onNewTab = { vm.openInNewTab(Screen.Folder(vm.selected.keys.first())) },
                             onCompress = { dialog = Dialog.Compress(vm.selected.values.toList()) },
@@ -279,6 +311,8 @@ class MainActivity : ComponentActivity() {
                             Screen.Cleaner -> CleanerScreen(vm, padding)
                             Screen.Bookmarks -> BookmarksScreen(vm, padding)
                             Screen.Apps -> AppsScreen(vm, padding)
+                            Screen.Duplicates -> DuplicatesScreen(vm, padding, ::openFile)
+                            Screen.Vault -> VaultScreen(vm, padding)
                             is Screen.Zip -> ZipScreen(vm, screen, padding, { dialog = Dialog.Extract(screen.path) }) { inside ->
                                 val password = vm.passwordFor(screen.path)
                                 if (vm.zip?.needsPassword == true && password == null) dialog = Dialog.OpenLocked(screen.path, inside)
@@ -304,6 +338,8 @@ class MainActivity : ComponentActivity() {
         Screen.Cleaner -> R.drawable.ic_cleaning_services
         Screen.Bookmarks -> R.drawable.ic_bookmark
         Screen.Apps -> R.drawable.ic_android
+        Screen.Duplicates -> R.drawable.ic_content_copy
+        Screen.Vault -> R.drawable.ic_lock
         is Screen.Zip -> R.drawable.ic_folder_zip
         is Screen.Media -> screen.category.icon
         else -> if (vm.home?.drives?.any { it.path == (screen as? Screen.Folder)?.path } == true) R.drawable.ic_smartphone else R.drawable.ic_folder_fill
@@ -316,6 +352,8 @@ class MainActivity : ComponentActivity() {
         Screen.Cleaner -> "Cleaner"
         Screen.Bookmarks -> "Bookmarks"
         Screen.Apps -> "Apps"
+        Screen.Duplicates -> "Duplicates"
+        Screen.Vault -> "Vault"
         is Screen.Zip -> screen.path.substringAfterLast('/')
         is Screen.Media -> screen.category.label
         is Screen.Search -> "Search"
@@ -358,6 +396,8 @@ class MainActivity : ComponentActivity() {
                 close()
                 vm.rename(dialog.entry, it)
             }
+            is Dialog.RenameMany -> RenameManyDialog(dialog.entries, taken, close) { close(); vm.batchRename(dialog.entries, it) }
+            Dialog.ChangePin -> ChangePinDialog(vm, close)
             is Dialog.Details -> DetailsDialog(dialog.entries, vm, close)
             is Dialog.Bin -> AlertDialog(
                 onDismissRequest = close,
@@ -398,10 +438,11 @@ class MainActivity : ComponentActivity() {
     private fun mimeOf(entry: FileEntry): String =
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(entry.extension) ?: "application/octet-stream"
 
-    /** Documents and ZIPs open inside the app, pictures in the gallery, everything else in the app Android picks. */
+    /** Documents, archives, videos and music open inside the app, pictures in the gallery, the rest in the app Android picks. */
     private fun openFile(entry: FileEntry) = when {
-        entry.extension == "zip" -> vm.open(Screen.Zip(entry.path))
+        ArchiveNames.isArchive(entry.name) -> vm.open(Screen.Zip(entry.path))
         Kind.of(entry.extension) == Kind.IMAGE -> openInGallery(entry)
+        PlayerActivity.canPlay(Kind.of(entry.extension)) -> PlayerActivity.open(this, entry.path)
         Office.canOpen(entry.name) -> Office.open(this, File(entry.path))
         else -> openElsewhere(entry, choose = false)
     }

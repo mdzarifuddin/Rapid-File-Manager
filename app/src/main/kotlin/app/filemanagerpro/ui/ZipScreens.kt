@@ -37,6 +37,7 @@ import app.filemanagerpro.Content
 import app.filemanagerpro.MainViewModel
 import app.filemanagerpro.R
 import app.filemanagerpro.Screen
+import app.filemanagerpro.engine.ArchiveNames
 import app.filemanagerpro.engine.FileEntry
 import app.filemanagerpro.engine.Names
 import java.io.IOException
@@ -48,7 +49,7 @@ fun ZipScreen(vm: MainViewModel, screen: Screen.Zip, padding: PaddingValues, onE
     Column(Modifier.fillMaxSize().padding(padding)) {
         when (val content = vm.content) {
             Content.Loading -> SlowLoading()
-            is Content.Failed -> Notice("This ZIP can't be opened", content.reason, "Try again", vm::refresh)
+            is Content.Failed -> Notice("This archive can't be opened", content.reason, "Try again", vm::refresh)
             is Content.Ready -> {
                 Text(
                     (listOf(screen.path.substringAfterLast('/')) + screen.folder.split('/').filter { it.isNotEmpty() }).joinToString("  >  "),
@@ -81,7 +82,7 @@ fun ExtractDialog(vm: MainViewModel, zip: String, onDismiss: () -> Unit, onDone:
         try {
             needsPassword = vm.readZip(zip).needsPassword
         } catch (e: IOException) {
-            problem = e.message ?: "This ZIP can't be opened"
+            problem = e.message ?: "This archive can't be opened"
         }
     }
     val name = zip.substringAfterLast('/')
@@ -92,8 +93,8 @@ fun ExtractDialog(vm: MainViewModel, zip: String, onDismiss: () -> Unit, onDone:
             Column {
                 problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (problem == null) {
-                    Choice("To a new folder, \"${name.substringBeforeLast('.')}\"", newFolder) { newFolder = true }
-                    Choice("Here, next to the ZIP", !newFolder) { newFolder = false }
+                    Choice("To a new folder, \"${ArchiveNames.stem(name)}\"", newFolder) { newFolder = true }
+                    Choice("Here, next to the archive", !newFolder) { newFolder = false }
                     if (needsPassword == true) PasswordField(password, "Password") { password = it }
                 }
             }
