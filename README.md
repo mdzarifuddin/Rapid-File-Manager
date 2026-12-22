@@ -3,10 +3,10 @@
 An Android file manager with tabs, a private vault, archives, a cleaner and built-in readers for PDF and Office files.
 All icons and the logo were drawn for this app.
 
-- Version 0.4.1, Android 11 and newer (made for Android 13)
+- Version 0.5.0, Android 11 and newer (made for Android 13)
 - Native Kotlin and Jetpack Compose, APK about 17 MB, mostly the PDF engine, document fonts, archive reader and player
 - No ads, no tracking. The internet is used only to look for and download new versions
-- Download: the APK of each version is on the [Releases](https://github.com/mdzarifuddin/Rapid-File-Explorar/releases) page
+- Download: the APK of each version is on the [Releases](https://github.com/mdzarifuddin/Rapid-File-Manager/releases) page
 
 Last updated: 22 December 2026
 
@@ -32,6 +32,7 @@ Last updated: 22 December 2026
 - Search, sorting, dark mode
 - Grid and list views on every file screen, switched from the top bar (in folders: from the menu)
 - Folder icons show what is mostly inside: photos, videos, music, PDF, Word, Excel, slides, ZIP, apps or mixed. An empty folder has no paper in it
+- Images, Videos and Music are grouped by folder, like a gallery. Tap a folder name to fold its files away; the app remembers it
 - List view shows how many items a folder holds
 - Rename many files at once: number them, replace text or add text, with a preview. Extensions stay and nothing is overwritten
 - Pictures open in the phone's own gallery
@@ -52,7 +53,8 @@ Last updated: 22 December 2026
 - Videos and music play inside the app, one after another through the folder, and keep playing after Back: a small player at the bottom of the app shows them, with pause, next and close
 - Double tap left or right: 10 seconds back or forward. Swipe up and down on the right for volume, on the left for brightness
 - Only one player shows at a time: while the video or its floating window is open, the small player at the bottom of the app hides
-- Top bar: floating window (drag or pinch to resize), rotate, lock (touches do nothing until you tap the screen and then the unlock button), speed (− and + in steps of 0.05, from 0.25x to 4x; tap the number for normal speed) and a menu with Share, Open with another app and Details
+- Floating video window: drag to move; pull any edge or corner to make it wide, tall or square; pinch to scale; tap for play, full screen and close. It needs "Display over other apps", asked the first time (without it, Android's own small window is used)
+- Top bar: floating window, rotate, lock (touches do nothing until you tap the screen and then the unlock button), speed (− and + in steps of 0.05, from 0.25x to 4x; tap the number for normal speed) and a menu with Share, Open with another app and Details
 - Long videos continue where you left them. The notification has a Close button
 - Songs get shuffle and repeat
 
@@ -115,7 +117,7 @@ Last updated: 22 December 2026
 
 - If the SD card is pulled out during a move, Android closes the app. In the test the original file was intact.
 - USB drives appear only if Android gives them a normal folder path. Not tested.
-- `Android/data` and `Android/obb` are blocked by Android itself for every file manager since Android 11. The app says so. Opening them would need root or Shizuku.
+- `Android/data` and `Android/obb` are closed to file managers since Android 11. With the free Shizuku app installed and running, tap "Use Shizuku" there to browse, open, copy, move and delete. Deleting there is permanent (no recycle bin)
 - A file opened from the vault is decrypted for a while in the app's private storage and removed when the vault locks. If you open it in another app, such as the gallery, that app may keep its own copy.
 - Deleting a file after encrypting it doesn't physically erase it from the phone's memory chip. No app can guarantee that.
 
@@ -147,6 +149,8 @@ Last updated: 22 December 2026
 | 0.3.0: updates, picture viewer for the vault, review fixes | PC: builds, 57 engine tests pass | Not yet tested on a phone or emulator |
 | 0.4.0: Cleaner scan and clean, Analyzer, Home, player lock, rotate, speed, menu, details, floating window | Android 13 emulator (Pixel 6) | Pass |
 | 0.4.1: name changed to Rapid File Manager | Android 13 emulator (Pixel 6) | Pass |
+| 0.5.0: Android/data through Shizuku, floating window resize and close, small player video and close, folder sections | Android 13 emulator (Pixel 6) | Pass |
+| 0.5.0: copy, move and delete inside Android/data | - | Builds; not yet tried |
 | 0.4.0: Apps sheet and share APK, favorites, paste bar, exit question, Open as, mini player, notification Close | - | Builds; not yet tried on the emulator |
 
 On the real phone (Xiaomi, Android 13) the app is installed and starts. Its features have not been tested there yet.

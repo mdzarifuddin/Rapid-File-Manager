@@ -6,3 +6,7 @@
     public static int i(...);
     public static int w(...);
 }
+
+# Shizuku starts this service in its own process by class name, with a no-argument constructor.
+-keep class app.filemanagerpro.FileService { <init>(); *; }
+-keep class app.filemanagerpro.IFileService** { *; }

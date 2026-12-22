@@ -72,7 +72,8 @@ sealed interface Screen {
 sealed interface Content {
     data object Loading : Content
     data class Ready(val items: List<FileEntry>) : Content
-    data class Failed(val reason: String) : Content
+    /** [shizuku]: Android/data or obb, which Shizuku can open. */
+    data class Failed(val reason: String, val shizuku: Boolean = false) : Content
 }
 
 /** One open location with its own way back. */
@@ -90,7 +91,7 @@ data class HomeData(
 
 data class Clipboard(val paths: List<String>, val move: Boolean)
 
-private const val APPS_OWN = "Android keeps this folder for its apps. No file manager can open it without root or Shizuku"
+private const val APPS_OWN = "Android keeps this folder for its apps. Shizuku can open it"
 
 class Message(val text: String, val undo: (() -> Unit)? = null)
 
@@ -131,6 +132,15 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
         private set
     var showHidden by mutableStateOf(prefs.getBoolean("hidden", false))
         private set
+
+    /** Folders folded shut in Images, Videos and Music. */
+    var folded by mutableStateOf(prefs.getStringSet("folded", emptySet()).orEmpty())
+        private set
+
+    fun fold(folder: String) {
+        folded = if (folder in folded) folded - folder else folded + folder
+        prefs.edit { putStringSet("folded", folded) }
+    }
 
     var gridView by mutableStateOf(prefs.getBoolean("grid", true))
         private set
@@ -457,18 +467,47 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
 
     private fun load(target: Screen): Content = try {
         when (target) {
-            is Screen.Folder -> Content.Ready(Listing.sort(Listing.list(Paths.get(target.path), showHidden), order))
-            is Screen.Media -> Content.Ready(Listing.sort(app.media.files(target.category), order))
+            is Screen.Folder -> when {
+                !isAppsOwn(target.path) -> Content.Ready(Listing.sort(Listing.list(Paths.get(target.path), showHidden), order))
+                AppsFolders.state() == AppsFolders.State.READY -> Content.Ready(Listing.sort(AppsFolders.list(app, target.path, showHidden), order))
+                else -> Content.Failed(APPS_OWN, shizuku = true)
+            }
+            is Screen.Media -> Content.Ready(
+                if (target.category.byFolder) {
+                    // Like a gallery: a folder's files stay together, the folder with the newest file first.
+                    app.media.files(target.category).groupBy { it.path.substringBeforeLast('/') }.values.flatMap { Listing.sort(it, order) }
+                } else {
+                    Listing.sort(app.media.files(target.category), order)
+                },
+            )
             else -> Content.Ready(emptyList())
         }
     } catch (e: IOException) {
-        Content.Failed(if (target is Screen.Folder && isAppsOwn(target.path)) APPS_OWN else FileOps.describe(e))
+        Content.Failed(if (target is Screen.Folder && isAppsOwn(target.path)) e.message ?: APPS_OWN else FileOps.describe(e))
     } catch (_: SecurityException) {
         Content.Failed("Android doesn't allow access here")
     }
 
     /** Android/data and Android/obb, on the phone or a card. Since Android 11 these belong to each app alone. */
-    private fun isAppsOwn(path: String) = Regex("/Android/(data|obb)(/|$)").containsMatchIn(path)
+    fun isAppsOwn(path: String) = AppsFolders.isAppsOwn(path)
+
+    fun useShizuku() = when (AppsFolders.state()) {
+        AppsFolders.State.MISSING -> post(Message("Install Shizuku, start it, then try again"))
+        AppsFolders.State.NEEDS_PERMISSION -> AppsFolders.ask { granted -> if (granted) refresh() else post(Message("Shizuku access was not given")) }
+        AppsFolders.State.READY -> refresh()
+    }
+
+    /** Files in Android/data are copied out first, so the player, readers and other apps can open them. */
+    fun fetchAppsFile(entry: FileEntry, then: (FileEntry) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) { AppsFolders.fetch(app, entry.path, File(app.previews, "apps")) }
+                then(entry.copy(path = file.path))
+            } catch (e: IOException) {
+                post(Message(e.message ?: "The file can't be read"))
+            }
+        }
+    }
 
     // View options
 
@@ -549,14 +588,25 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
         val clip = clipboard ?: return
         val dest = (screen as? Screen.Folder)?.path ?: return
         clipboard = null
+        val n = items(clip.paths.size)
+        if (isAppsOwn(dest) || clip.paths.any(::isAppsOwn)) {
+            run(if (clip.move) "Moving $n" else "Copying $n", if (clip.move) "moved" else "copied") { AppsFolders.copy(app, clip.paths, dest, clip.move, it) }
+            return
+        }
         val sources = clip.paths.map { Paths.get(it) }
-        val n = items(sources.size)
         run(if (clip.move) "Moving $n" else "Copying $n", if (clip.move) "moved" else "copied") {
             if (clip.move) app.ops.move(sources, Paths.get(dest), it) else app.ops.copy(sources, Paths.get(dest), it)
         }
     }
 
     fun deleteSelected() {
+        if (selected.keys.any(::isAppsOwn)) {
+            // The recycle bin can't reach in here, so these go for good.
+            val paths = selected.keys.toList()
+            selected.clear()
+            run("Deleting ${items(paths.size)}", "deleted") { AppsFolders.delete(app, paths, it) }
+            return
+        }
         val targets = selected.keys.map { Paths.get(it) }
         selected.clear()
         val started = System.currentTimeMillis()

@@ -36,7 +36,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import android.os.Bundle
 import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import app.filemanagerpro.CLOSE_COMMAND
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -128,9 +132,13 @@ fun MiniPlayer(player: Player, onOpen: (String) -> Unit) {
                     IconButton(player::seekToNextMediaItem) { Icon(painterResource(R.drawable.ic_skip_next), "Next", Modifier.size(24.dp)) }
                 }
                 IconButton({
-                    player.stop()
-                    player.clearMediaItems()
-                }) { Icon(painterResource(R.drawable.ic_close), "Stop and close", Modifier.size(22.dp)) }
+                    // Ends it everywhere: the music, the notification and the service behind them.
+                    if (player is MediaController) player.sendCustomCommand(SessionCommand(CLOSE_COMMAND, Bundle.EMPTY), Bundle.EMPTY)
+                    else {
+                        player.stop()
+                        player.clearMediaItems()
+                    }
+                }) { Icon(painterResource(R.drawable.ic_close), "Close", Modifier.size(22.dp)) }
                 Box(Modifier.width(4.dp))
             }
         }

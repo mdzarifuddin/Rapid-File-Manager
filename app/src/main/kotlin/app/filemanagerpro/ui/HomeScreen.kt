@@ -28,6 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -244,7 +245,9 @@ fun SideMenu(
     goTo: (Screen) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.width(290.dp).fillMaxHeight().background(colors.surfaceContainer).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+    // A Surface, so every text in the menu gets the right color in dark mode too.
+    Surface(Modifier.width(290.dp).fillMaxHeight(), color = colors.surfaceContainer) {
+    Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         Column(Modifier.fillMaxWidth().background(Frame.bar).statusBarsPadding().padding(16.dp)) {
             AppLogo()
             Spacer(Modifier.height(10.dp))
@@ -284,10 +287,11 @@ fun SideMenu(
         ) {
             Symbol(R.drawable.ic_refresh, null, colors.onSurfaceVariant)
             Column {
-                Text("Check for updates", style = MaterialTheme.typography.bodyLarge)
+                Text("Check for updates", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
                 Text("Version $version", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
+    }
     }
 }
 

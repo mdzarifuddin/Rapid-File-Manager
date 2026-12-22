@@ -1,5 +1,6 @@
 package app.filemanagerpro.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -46,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -77,7 +80,8 @@ fun BrowserScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEntr
         if (vm.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         when (val content = vm.content) {
             Content.Loading -> SlowLoading()
-            is Content.Failed -> Notice("Can't open this folder", content.reason, "Try again", vm::refresh)
+            is Content.Failed -> if (content.shizuku) Notice("Can't open this folder", content.reason, "Use Shizuku", vm::useShizuku)
+            else Notice("Can't open this folder", content.reason, "Try again", vm::refresh)
             is Content.Ready -> if (content.items.isEmpty()) {
                 when {
                     screen !is Screen.Search -> Notice(if (screen is Screen.Folder) "This folder is empty" else "Nothing here yet", null)
@@ -93,22 +97,58 @@ fun BrowserScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEntr
                         else -> openFile(entry)
                     }
                 }
+                // Images, Videos and Music show one section per folder; everything else is one plain list.
+                val folders = remember(content, screen) {
+                    if ((screen as? Screen.Media)?.category?.byFolder == true) content.items.groupBy { it.path.substringBeforeLast('/') } else null
+                }
+                val sections = folders?.toList() ?: listOf("" to content.items)
                 if (vm.gridView) {
                     LazyVerticalGrid(GridCells.Adaptive(88.dp), Modifier.fillMaxSize(), contentPadding = bottom) {
-                        items(content.items, key = { it.path }, contentType = { it.isDirectory }) { entry ->
-                            FileCell(entry, vm.selected.containsKey(entry.path), { click(entry) }, { vm.toggle(entry) }, if (screen is Screen.Search) entry.path.substringBeforeLast('/').substringAfterLast('/') else null)
+                        for ((folder, files) in sections) {
+                            val open = folder !in vm.folded
+                            if (folders != null) {
+                                item(key = "folder:$folder", span = { GridItemSpan(maxLineSpan) }, contentType = "folder") { FolderHeading(folder, files.size, open) { vm.fold(folder) } }
+                            }
+                            if (open) items(files, key = { it.path }, contentType = { it.isDirectory }) { entry ->
+                                FileCell(entry, vm.selected.containsKey(entry.path), { click(entry) }, { vm.toggle(entry) }, if (screen is Screen.Search) entry.path.substringBeforeLast('/').substringAfterLast('/') else null)
+                            }
                         }
                     }
                 } else {
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = bottom) {
-                        items(content.items, key = { it.path }, contentType = { it.isDirectory }) { entry ->
-                            val detail = if (screen is Screen.Search) entry.path.substringBeforeLast('/').removePrefix("$internalRoot/") else fileDetail(entry)
-                            FileRow(entry, detail, vm.selected.containsKey(entry.path), { click(entry) }, { vm.toggle(entry) })
+                        for ((folder, files) in sections) {
+                            val open = folder !in vm.folded
+                            if (folders != null) item(key = "folder:$folder", contentType = "folder") { FolderHeading(folder, files.size, open) { vm.fold(folder) } }
+                            if (open) items(files, key = { it.path }, contentType = { it.isDirectory }) { entry ->
+                                val detail = if (screen is Screen.Search) entry.path.substringBeforeLast('/').removePrefix("$internalRoot/") else fileDetail(entry)
+                                FileRow(entry, detail, vm.selected.containsKey(entry.path), { click(entry) }, { vm.toggle(entry) })
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** A folder's name over its files; a tap folds them away or brings them back. */
+@Composable
+private fun FolderHeading(path: String, count: Int, open: Boolean, onToggle: () -> Unit) {
+    val turn by animateFloatAsState(if (open) 90f else 0f)
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide files" else "Show files", onClick = onToggle).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(22.dp).rotate(turn), MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            path.substringAfterLast('/'),
+            Modifier.weight(1f, fill = false).padding(start = 8.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text("  $count", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

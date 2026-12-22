@@ -89,10 +89,15 @@ private fun newPlayer(context: Context, type: Int): ExoPlayer = ExoPlayer.Builde
     .setHandleAudioBecomingNoisy(true)
     .build()
 
-private const val CLOSE_COMMAND = "close"
+internal const val CLOSE_COMMAND = "close"
 
 /** Keeps music and videos playing after their screen is left. Runs only while something is playing. */
 class MusicService : MediaSessionService() {
+    companion object {
+        /** Opens the video that plays now in a [FloatingWindow]. */
+        const val FLOAT = "app.filemanagerpro.FLOAT"
+    }
+
     private var session: MediaSession? = null
 
     @OptIn(UnstableApi::class)
@@ -108,11 +113,7 @@ class MusicService : MediaSessionService() {
                 }
 
                 override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
-                    if (command.customAction == CLOSE_COMMAND) {
-                        session.player.stop()
-                        session.player.clearMediaItems()
-                        stopSelf()
-                    }
+                    if (command.customAction == CLOSE_COMMAND) close()
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
             })
@@ -123,17 +124,40 @@ class MusicService : MediaSessionService() {
             .build()
     }
 
+    private fun close() {
+        FloatingWindow.window?.remove()
+        session?.player?.run {
+            stop()
+            clearMediaItems()
+        }
+        stopSelf()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == FLOAT) {
+            val player = session?.player
+            if (player != null && FloatingWindow.window == null && FloatingWindow.allowed(this)) {
+                FloatingWindow(this, player) { close() }.also { FloatingWindow.window = it }.show()
+            }
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     /** Only this app and the phone's own controls. */
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         session.takeIf { controllerInfo.packageName == packageName || controllerInfo.isTrusted }
 
     /** Swiping the app away stops what is paused; what is playing carries on, as with any music app. */
     override fun onTaskRemoved(rootIntent: Intent?) {
+        // The floating window stays when the app is swiped away; it has its own close button.
+        if (FloatingWindow.window != null) return
         val player = session?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) stopSelf()
     }
 
     override fun onDestroy() {
+        FloatingWindow.window?.remove()
         session?.run {
             player.release()
             release()
@@ -152,6 +176,8 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var header: LinearLayout
     private lateinit var unlock: ImageButton
     private var locked = false
+    /** What this screen shows. The view lets go of it while the screen is hidden. */
+    private var playing: Player? = null
     /** Some phones (Android Go, low memory) have no picture-in-picture, and asking for it there throws. */
     private val canPip by lazy { !isPrivate && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
     /** Speed with − and +, over the picture so the change can be watched. */
@@ -187,7 +213,7 @@ class PlayerActivity : ComponentActivity() {
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_READY) view.setCustomErrorMessage(null)
             // A finished video starts from the beginning next time.
-            if (state == Player.STATE_ENDED) view.player?.currentMediaItem?.mediaId?.let { positions.edit { remove(it) } }
+            if (state == Player.STATE_ENDED) playing?.currentMediaItem?.mediaId?.let { positions.edit { remove(it) } }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -218,6 +244,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun attach(player: Player, path: String, state: Bundle?) {
+        playing = player
         player.addListener(listener)
         view.player = player
         // Coming back to a song that is already playing must not start it again.
@@ -311,9 +338,7 @@ class PlayerActivity : ComponentActivity() {
         }
         val size = (48 * dp).toInt()
         if (isVideo) {
-            if (canPip) {
-                header.addView(button(R.drawable.ic_picture_in_picture, "Floating window") { runCatching { enterPictureInPictureMode(pipParams(false)) } }, size, size)
-            }
+            if (!isPrivate) header.addView(button(R.drawable.ic_picture_in_picture, "Floating window") { float() }, size, size)
             header.addView(button(R.drawable.ic_screen_rotation, "Rotate") { rotate() }, size, size)
             header.addView(button(R.drawable.ic_lock, "Lock screen") { lock(true) }, size, size)
         }
@@ -579,6 +604,32 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /** Our own window, which can be resized; it needs "Display over other apps", else the phone's window. */
+    private fun float() {
+        if (FloatingWindow.allowed(this)) {
+            view.player = null
+            startService(Intent(this, MusicService::class.java).setAction(MusicService.FLOAT))
+            finish()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Floating window")
+            .setMessage("To move and resize the window freely, allow Rapid File Manager to display over other apps.")
+            .setPositiveButton("Allow") { _, _ ->
+                runCatching { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+            }
+            .apply { if (canPip) setNeutralButton("Small window") { _, _ -> runCatching { enterPictureInPictureMode(pipParams(false)) } } }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Ends playback for good: the floating window's close button, or swiping it away. */
+    private fun closePlayback() {
+        val player = view.player
+        if (player is MediaController) player.sendCustomCommand(SessionCommand(CLOSE_COMMAND, Bundle.EMPTY), Bundle.EMPTY)
+        else player?.stop()
+    }
+
     @RequiresApi(26)
     private fun pipParams(autoEnter: Boolean): PictureInPictureParams {
         val size = view.player?.videoSize
@@ -626,20 +677,28 @@ class PlayerActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         open++
-        // The small player in the app may have taken the picture; take it back.
-        if (::view.isInitialized) view.player?.let { view.player = null; view.player = it }
+        // One video window at a time: the full screen replaces the floating one.
+        FloatingWindow.window?.remove()
+        playing?.let { view.player = it }
     }
 
     override fun onStop() {
-        open--
+        // Stopped while in the phone's floating window means that window was closed.
+        if (isInPictureInPictureMode) {
+            closePlayback()
+            finish()
+        }
         remember()
         own?.pause()
+        // Let go of the picture before the small player takes it, or closing later would take it from there.
+        if (::view.isInitialized) view.player = null
+        open--
         super.onStop()
     }
 
     override fun onDestroy() {
         if (::view.isInitialized) {
-            view.player?.removeListener(listener)
+            playing?.removeListener(listener)
             view.player = null
         }
         own?.release()
@@ -676,7 +735,10 @@ class PlayerActivity : ComponentActivity() {
 
         /** [asVideo] overrides what the file name says, for "Open as". */
         fun open(context: Context, path: String, asVideo: Boolean? = null) = context.startActivity(
-            Intent(context, PlayerActivity::class.java).putExtra(PATH, path).apply { if (asVideo != null) putExtra(AS_VIDEO, asVideo) },
+            Intent(context, PlayerActivity::class.java).putExtra(PATH, path).apply {
+                if (asVideo != null) putExtra(AS_VIDEO, asVideo)
+                if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
         )
     }
 }

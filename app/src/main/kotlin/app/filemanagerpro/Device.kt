@@ -70,7 +70,10 @@ enum class Category(val label: String, val icon: Int, val where: String) {
         R.drawable.ic_folder_zip,
         listOf("zip", "rar", "7z", "tar", "gz").joinToString(" OR ", "(", ")") { "${FileColumns.DISPLAY_NAME} LIKE '%.$it'" },
     ),
-    APKS("APKs", R.drawable.ic_android, "${FileColumns.DISPLAY_NAME} LIKE '%.apk'"),
+    APKS("APKs", R.drawable.ic_android, "${FileColumns.DISPLAY_NAME} LIKE '%.apk'");
+
+    /** Shown under folder headings, as a gallery does. */
+    val byFolder get() = this == IMAGES || this == VIDEOS || this == AUDIO
 }
 
 data class AppItem(

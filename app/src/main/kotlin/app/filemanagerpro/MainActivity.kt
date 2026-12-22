@@ -349,7 +349,7 @@ class MainActivity : ComponentActivity() {
                             onShare = { share(vm.selected.values.toList()) },
                         )
                         running != null -> OperationBar(running, vm::cancelOperation)
-                        else -> media?.takeUnless { PlayerActivity.onScreen }?.let { MiniPlayer(it) { path -> PlayerActivity.open(this@MainActivity, path) } }
+                        else -> media?.takeUnless { PlayerActivity.onScreen || FloatingWindow.showing }?.let { MiniPlayer(it) { path -> PlayerActivity.open(this@MainActivity, path) } }
                     }
                 },
                 snackbarHost = { SnackbarHost(snackbar) },
@@ -515,6 +515,7 @@ class MainActivity : ComponentActivity() {
     /** Documents, archives, videos and music open inside the app, pictures in the gallery, the rest in the app Android picks. */
     private fun openFile(entry: FileEntry): Unit = when {
         isFromVault(entry) -> openFromVault(entry)
+        vm.isAppsOwn(entry.path) -> vm.fetchAppsFile(entry, ::openFile)
         defaultWay(entry.extension) != null -> openAs(entry, defaultWay(entry.extension)!!)
         ArchiveNames.isArchive(entry.name) -> vm.open(Screen.Zip(entry.path))
         Kind.of(entry.extension) == Kind.IMAGE -> openInGallery(entry)

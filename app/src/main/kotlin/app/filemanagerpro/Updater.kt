@@ -146,7 +146,7 @@ class Updater(private val context: Context) {
     }
 
     companion object {
-        private const val LATEST_RELEASE = "https://api.github.com/repos/mdzarifuddin/Rapid-File-Explorar/releases/latest"
+        private const val LATEST_RELEASE = "https://api.github.com/repos/mdzarifuddin/Rapid-File-Manager/releases/latest"
         private const val LAST_CHECK = "lastCheck"
         private const val SNOOZED_UNTIL = "snoozedUntil"
         private const val CHECK_EVERY = 6L * 60 * 60 * 1000
