@@ -15,63 +15,69 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.clip
-import app.filemanagerpro.MainViewModel
-import app.filemanagerpro.Screen
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.filemanagerpro.MainViewModel
 import app.filemanagerpro.R
+import app.filemanagerpro.Screen
 import app.filemanagerpro.engine.FileEntry
 import app.filemanagerpro.engine.FolderInfo
-import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
 
 private val DayFormat = DateTimeFormatter.ofPattern("d MMM yyyy")
 private val DayTimeFormat = DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a")
@@ -252,25 +258,49 @@ fun SearchField(query: String, onChange: (String) -> Unit) {
 /** Open tabs: the current one as a labelled pill, the others as small symbols beside it. */
 @Composable
 fun TabStrip(ids: List<Int>, tabs: List<Pair<String, Int>>, current: Int, onSwitch: (Int) -> Unit, onClose: () -> Unit) {
+    // Home (tab 0) stays put at the start; only the tabs after it scroll.
     val state = rememberLazyListState()
     LaunchedEffect(current, tabs.size) {
-        state.animateScrollToItem((current - 1).coerceAtLeast(0))
-        // Once more when the pill has grown to its full width, or its close button could stay cut off.
-        delay(700)
-        if (state.canScrollForward && current == tabs.lastIndex) state.animateScrollBy(10_000f)
+        if (current > 0) {
+            state.animateScrollToItem((current - 2).coerceAtLeast(0))
+            // Once more when the pill has grown to its full width, or its close button could stay cut off.
+            delay(700)
+            if (state.canScrollForward && current == tabs.lastIndex) state.animateScrollBy(10_000f)
+        }
     }
-    LazyRow(state = state, verticalAlignment = Alignment.CenterVertically) {
-        itemsIndexed(tabs, key = { i, _ -> ids[i] }) { i, (label, icon) ->
-            // The pill grows and shrinks as tabs change instead of jumping.
-            Box(Modifier.animateItem().animateContentSize(spring(stiffness = Spring.StiffnessMedium))) {
-                if (i == current) {
-                    Pill(label, icon, if (i == 0) null else onClose)
-                } else {
-                    IconButton({ onSwitch(i) }, Modifier.size(40.dp)) {
-                        Icon(painterResource(icon), "Switch to $label", Modifier.size(20.dp), Frame.quiet)
-                    }
+    @Composable
+    fun Tab(i: Int) {
+        val (label, icon) = tabs[i]
+        // The pill grows and shrinks as tabs change instead of jumping.
+        Box(Modifier.animateContentSize(spring(stiffness = Spring.StiffnessMedium))) {
+            if (i == current) {
+                Pill(label, icon, if (i == 0) null else onClose)
+            } else {
+                IconButton({ onSwitch(i) }, Modifier.size(40.dp)) {
+                    Icon(painterResource(icon), "Switch to $label", Modifier.size(20.dp), Frame.quiet)
                 }
             }
+        }
+    }
+    // Tabs that don't fit fade out at the edge instead of being cut off under the buttons beside them.
+    val fade = 28.dp
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (tabs.isNotEmpty()) Tab(0)
+        LazyRow(
+            Modifier.weight(1f, fill = false).padding(end = 4.dp).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+                drawContent()
+                val edge = fade.toPx()
+                if (state.canScrollBackward) {
+                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, edge), blendMode = BlendMode.DstIn)
+                }
+                if (state.canScrollForward) {
+                    drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - edge, size.width), blendMode = BlendMode.DstIn)
+                }
+            },
+            state = state,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(tabs.size - 1, key = { ids[it + 1] }) { Box(Modifier.animateItem()) { Tab(it + 1) } }
         }
     }
 }
@@ -284,8 +314,8 @@ private fun Pill(label: String, icon: Int, onClose: (() -> Unit)?) {
         Icon(painterResource(icon), null, Modifier.size(20.dp), Frame.text)
         Text(
             label,
-            Modifier.padding(start = 8.dp).widthIn(max = 130.dp),
-            style = MaterialTheme.typography.titleMedium,
+            Modifier.padding(start = 8.dp).widthIn(max = 116.dp),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = Frame.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -302,14 +332,14 @@ fun FolderMenu(vm: MainViewModel, onNewFolder: () -> Unit, onNewFile: () -> Unit
     var open by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     Box {
-        SymbolButton(R.drawable.ic_more_vert, "More options") { open = true }
+        SymbolButton(R.drawable.ic_more_vert, "More") { open = true }
         DropdownMenu(open, { open = false }) {
             if (vm.screen is Screen.Folder) {
                 MenuRow("New folder", R.drawable.ic_create_new_folder) { open = false; onNewFolder() }
                 MenuRow("New text file", R.drawable.ic_draft) { open = false; onNewFile() }
             }
             (vm.screen as? Screen.Folder)?.let { folder ->
-                MenuRow(if (folder.path in vm.bookmarks) "Remove bookmark" else "Add bookmark", R.drawable.ic_bookmark) {
+                MenuRow(if (folder.path in vm.bookmarks) "Remove from favorites" else "Add to favorites", R.drawable.ic_star) {
                     open = false
                     vm.toggleBookmark(folder.path)
                 }

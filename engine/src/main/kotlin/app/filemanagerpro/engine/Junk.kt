@@ -7,6 +7,11 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ForkJoinPool
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.stream.Collectors
 
 data class JunkReport(
     val temporary: List<FileEntry>,
@@ -20,10 +25,20 @@ data class JunkReport(
  */
 class Junk(private val now: () -> Long = System::currentTimeMillis) {
 
-    fun scan(roots: List<Path>, keepGoing: () -> Boolean): JunkReport {
-        val temporary = ArrayList<FileEntry>()
-        val empty = ArrayList<FileEntry>()
-        val installers = ArrayList<FileEntry>()
+    /**
+     * [onProgress] gets the folders looked at so far and the bytes found; it is called from several threads.
+     * The folders at the top of each drive are scanned side by side, which is several times faster on flash storage.
+     */
+    fun scan(roots: List<Path>, onProgress: (folders: Int, found: Long) -> Unit = { _, _ -> }, keepGoing: () -> Boolean): JunkReport {
+        val temporary = ConcurrentLinkedQueue<FileEntry>()
+        val empty = ConcurrentLinkedQueue<FileEntry>()
+        val installers = ConcurrentLinkedQueue<FileEntry>()
+        val folders = AtomicInteger()
+        val found = AtomicLong()
+        fun junk(into: ConcurrentLinkedQueue<FileEntry>, entry: FileEntry) {
+            into.add(entry)
+            onProgress(folders.get(), found.addAndGet(entry.size))
+        }
 
         /** Returns true when [dir] holds no files at any depth. */
         fun visit(dir: Path, depth: Int): Boolean {
@@ -36,8 +51,10 @@ class Junk(private val now: () -> Long = System::currentTimeMillis) {
             } catch (_: SecurityException) {
                 return false
             }
+            if (folders.incrementAndGet() % PROGRESS_EVERY == 0) onProgress(folders.get(), found.get())
             var allEmpty = true
             val emptyHere = ArrayList<FileEntry>()
+            val subfolders = ArrayList<Pair<Path, FileEntry>>()
             for (p in children) {
                 if (!keepGoing()) return false
                 val entry = Listing.entry(p)
@@ -47,18 +64,28 @@ class Junk(private val now: () -> Long = System::currentTimeMillis) {
                     continue
                 }
                 if (entry.isDirectory) {
-                    if (visit(p, depth + 1) && isOld(entry)) emptyHere.add(entry) else allEmpty = false
+                    subfolders.add(p to entry)
                 } else {
                     allEmpty = false
-                    if (entry.extension == "apk") { if (isOld(entry)) installers.add(entry) } else if (isTemporary(entry)) temporary.add(entry)
+                    if (entry.extension == "apk") { if (isOld(entry)) junk(installers, entry) } else if (isTemporary(entry)) junk(temporary, entry)
                 }
+            }
+            val emptyBelow = if (depth == 0 && subfolders.size > 1) {
+                pool.submit<List<Boolean>> { subfolders.parallelStream().map { visit(it.first, 1) }.collect(Collectors.toList()) }.get()
+            } else {
+                subfolders.map { visit(it.first, depth + 1) }
+            }
+            for ((i, sub) in subfolders.withIndex()) {
+                if (emptyBelow[i] && isOld(sub.second)) emptyHere.add(sub.second) else allEmpty = false
             }
             // Report the topmost empty folder only. Top-level folders such as Music stay even when empty.
             if (!allEmpty || depth == 0) empty.addAll(if (depth == 0) emptyHere.flatMap(::keepTopLevel) else emptyHere)
             return allEmpty
         }
         for (root in roots) visit(root, 0)
-        return JunkReport(temporary, empty, installers)
+        onProgress(folders.get(), found.get())
+        val byPath = compareBy<FileEntry> { it.path }
+        return JunkReport(temporary.sortedWith(byPath), empty.sortedWith(byPath), installers.sortedWith(byPath))
     }
 
     private fun keepTopLevel(folder: FileEntry): List<FileEntry> = try {
@@ -100,6 +127,9 @@ class Junk(private val now: () -> Long = System::currentTimeMillis) {
 
     private companion object {
         const val DAY_MS = 24L * 60 * 60 * 1000
+        const val PROGRESS_EVERY = 25
+        /** Four at a time: more only makes the storage seek back and forth. */
+        val pool = ForkJoinPool(4)
         val TEMPORARY = setOf("tmp", "temp", "log", "dmp", "crdownload")
         val LEFTOVERS = setOf("thumbs.db", ".ds_store", "desktop.ini")
     }

@@ -54,6 +54,8 @@ class App : Application(), SingletonImageLoader.Factory {
             Office.clearLeftovers(this, yesterday)
             // A downloaded update is either installed by now or was given up.
             updater.cleanUp()
+            // Copies of apps made for sharing; the app they were sent to has read them by now.
+            File(cacheDir, "apps").deleteRecursively()
         } }
 
     override fun onCreate() {

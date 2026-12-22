@@ -17,6 +17,8 @@ import android.provider.MediaStore.Files.FileColumns
 import app.filemanagerpro.engine.FileEntry
 import java.io.File
 import java.io.IOException
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /** The phone's own storage. "/storage/emulated/0" only for the main user, not in a work profile. */
 val internalRoot: String = Environment.getExternalStorageDirectory().path
@@ -71,7 +73,15 @@ enum class Category(val label: String, val icon: Int, val where: String) {
     APKS("APKs", R.drawable.ic_android, "${FileColumns.DISPLAY_NAME} LIKE '%.apk'"),
 }
 
-data class AppItem(val packageName: String, val label: String, val size: Long, val isSystem: Boolean)
+data class AppItem(
+    val packageName: String,
+    val label: String,
+    val size: Long,
+    val isSystem: Boolean,
+    val version: String = "",
+    /** The main APK first, then the parts of an app that Play delivered split by screen size or language. */
+    val apks: List<String> = emptyList(),
+)
 
 /** Apps that have an icon in the launcher. */
 fun installedApps(context: Context): List<AppItem> {
@@ -82,7 +92,8 @@ fun installedApps(context: Context): List<AppItem> {
         .distinctBy { it.packageName }
         .map { info ->
             val files = listOfNotNull(info.sourceDir) + info.splitSourceDirs.orEmpty()
-            AppItem(info.packageName, info.loadLabel(pm).toString(), files.sumOf { File(it).length() }, info.flags and ApplicationInfo.FLAG_SYSTEM != 0)
+            val version = runCatching { pm.getPackageInfo(info.packageName, 0).versionName }.getOrNull().orEmpty()
+            AppItem(info.packageName, info.loadLabel(pm).toString(), files.sumOf { File(it).length() }, info.flags and ApplicationInfo.FLAG_SYSTEM != 0, version, files)
         }
         .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
 }
@@ -140,5 +151,35 @@ class MediaIndex(private val context: Context) {
             }
         }
         return out
+    }
+}
+
+/**
+ * A copy of an installed app that can be sent or kept, named like "WhatsApp 2.24.1.apk".
+ * An app delivered in parts becomes one .apks file, which split installers such as SAI open.
+ */
+fun exportApk(app: AppItem, folder: File): File {
+    folder.mkdirs()
+    val name = "${app.label} ${app.version}".trim().replace(Regex("""[\\/:*?"<>|\x00-\x1F]"""), "_").take(120)
+    val single = app.apks.size == 1
+    val target = File(folder, "$name.${if (single) "apk" else "apks"}")
+    val temp = File(folder, ".${target.name}.part")
+    try {
+        if (single) {
+            File(app.apks[0]).copyTo(temp, overwrite = true)
+        } else {
+            ZipOutputStream(temp.outputStream().buffered()).use { zip ->
+                for (path in app.apks) {
+                    zip.putNextEntry(ZipEntry(File(path).name))
+                    File(path).inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+        }
+        if (target.exists()) target.delete()
+        if (!temp.renameTo(target)) throw IOException("The copy couldn't be saved")
+        return target
+    } finally {
+        temp.delete()
     }
 }

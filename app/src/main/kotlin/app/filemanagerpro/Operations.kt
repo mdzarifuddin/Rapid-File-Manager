@@ -117,7 +117,7 @@ class Operations(private val context: Context, cleanUp: () -> Unit) {
             return work(job)
         } catch (e: RuntimeException) {
             // Report the unexpected instead of closing the app. Originals are only removed after a verified copy.
-            return OpResult(0, 0, listOf(Failure("", "Something went wrong: ${e.message ?: e.javaClass.simpleName}")), job.isCancelled)
+            return OpResult(0, 0, listOf(Failure("", "Stopped by an error: ${e.message ?: e.javaClass.simpleName}")), job.isCancelled)
         } finally {
             service.cancel()
             current = null

@@ -7,6 +7,10 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,11 +35,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,10 +51,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -63,6 +74,7 @@ import app.filemanagerpro.R
 import app.filemanagerpro.Screen
 import app.filemanagerpro.engine.FileEntry
 import app.filemanagerpro.internalRoot
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -75,6 +87,17 @@ fun Category.color() = when (this) {
     Category.APKS -> Color(0xFFB944D8)
 }
 
+fun Category.icon() = when (this) {
+    Category.IMAGES -> R.drawable.ic_image_fill
+    Category.VIDEOS -> R.drawable.ic_movie_fill
+    Category.AUDIO -> R.drawable.ic_music_note
+    Category.DOCUMENTS -> R.drawable.ic_description_fill
+    Category.ARCHIVES -> R.drawable.ic_folder_zip_fill
+    Category.APKS -> R.drawable.ic_android
+}
+
+private class Part(val label: String, val color: Color, val icon: Int, val size: Long, val category: Category?)
+
 /** What fills the phone, and the biggest files, which can be selected like anywhere else. */
 @Composable
 fun AnalyzerScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEntry) -> Unit) {
@@ -85,32 +108,59 @@ fun AnalyzerScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEnt
         Box(Modifier.padding(padding)) { SlowLoading() }
         return
     }
-    val known = Category.entries.map { Triple(it.label, it.color(), sizes[it] ?: 0L) }
-    val other = (drive.used - known.sumOf { it.third }).coerceAtLeast(0)
-    val parts = known + Triple("Apps, system and other", Color(0xFF8A94A0), other)
+    val known = Category.entries.map { Part(it.label, it.color(), it.icon(), sizes[it] ?: 0L, it) }
+    val other = (drive.used - known.sumOf { it.size }).coerceAtLeast(0)
+    val parts = known.sortedByDescending { it.size } + Part("Apps, system and other", Color(0xFF8A94A0), R.drawable.ic_grid_view_fill, other, null)
     val largest = (vm.content as? Content.Ready)?.items.orEmpty()
+    // The ring fills once when the numbers arrive, so the result builds up instead of popping in.
+    val grow = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { grow.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
+    val track = MaterialTheme.colorScheme.surfaceVariant
     Files(vm.gridView, padding = padding) {
         wide {
             Column(Modifier.padding(16.dp)) {
-                Text("${context.bytes(drive.used)} used of ${context.bytes(drive.total)}", style = MaterialTheme.typography.titleLarge)
-                Row(
-                    Modifier.padding(vertical = 14.dp).fillMaxWidth().height(14.dp).clip(RoundedCornerShape(4.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                ) {
-                    for ((_, color, size) in parts) {
-                        if (size > 0) Box(Modifier.weight(size.toFloat()).fillMaxHeight().background(color))
+                Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), Alignment.Center) {
+                    Canvas(Modifier.size(210.dp)) {
+                        val stroke = 26.dp.toPx()
+                        val box = Size(size.width - stroke, size.height - stroke)
+                        val corner = Offset(stroke / 2, stroke / 2)
+                        drawArc(track, 0f, 360f, false, corner, box, style = Stroke(stroke))
+                        var at = -90f
+                        for (part in parts) {
+                            val sweep = 360f * part.size / drive.total * grow.value
+                            if (sweep > 0.5f) drawArc(part.color, at, (sweep - 1.2f).coerceAtLeast(0.5f), false, corner, box, style = Stroke(stroke))
+                            at += sweep
+                        }
                     }
-                    if (drive.free > 0) Box(Modifier.weight(drive.free.toFloat()))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${(drive.used * 100 / drive.total.coerceAtLeast(1))}%", style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold))
+                        Text("used", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                for ((i, part) in parts.withIndex()) {
-                    val category = Category.entries.getOrNull(i)
+                Text(
+                    "${context.bytes(drive.used)} of ${context.bytes(drive.total)}  ·  ${context.bytes(drive.free)} free",
+                    Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+                for (part in parts) {
+                    val share = if (drive.used > 0) part.size.toFloat() / drive.used else 0f
                     Row(
-                        Modifier.fillMaxWidth().clickable(enabled = category != null) { category?.let { vm.open(Screen.Media(it)) } }.padding(vertical = 9.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = part.category != null) { part.category?.let { vm.open(Screen.Media(it)) } }
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.size(12.dp).background(part.second, CircleShape))
-                        Text(part.first, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
-                        Text(context.bytes(part.third), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(painterResource(part.icon), null, Modifier.size(26.dp), part.color)
+                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(part.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                                Text(context.bytes(part.size), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                            }
+                            Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(track)) {
+                                Box(Modifier.fillMaxWidth(share * grow.value).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(part.color))
+                            }
+                        }
                     }
                 }
             }
@@ -137,220 +187,65 @@ private fun SectionTitle(text: String) {
 
 /** Nothing is removed unless it is ticked here and confirmed. */
 @Composable
-fun CleanerScreen(vm: MainViewModel, padding: PaddingValues) {
-    val context = LocalContext.current
-    val report = vm.junk
-    if (report == null) {
-        Column(Modifier.padding(padding)) {
-            SlowLoading()
-            Text("Looking for files you may not need…", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
-        }
-        return
-    }
-    val bin = vm.binItems.orEmpty()
-    if (report.temporary.isEmpty() && report.emptyFolders.isEmpty() && report.installers.isEmpty() && bin.isEmpty()) {
-        Notice("Nothing to clean", "No temporary files, empty folders or installers were found.")
-        return
-    }
-    val ticked = remember(report) {
-        mutableStateMapOf<String, FileEntry>().apply { putAll((report.temporary + report.emptyFolders).associateBy { it.path }) }
-    }
-    var withBin by remember(report) { mutableStateOf(false) }
-    var asking by remember { mutableStateOf(false) }
-    val size = ticked.values.sumOf { it.size } + if (withBin) vm.binSize ?: 0 else 0
-    val count = ticked.size + if (withBin) bin.size else 0
-
-    Column(Modifier.fillMaxSize().padding(padding)) {
-        Files(vm.gridView, Modifier.weight(1f)) {
-            group(vm.gridView, "Temporary files", "Left behind by apps, unchanged for over a day", report.temporary, ticked)
-            group(vm.gridView, "Empty folders", "Contain no files at all", report.emptyFolders, ticked)
-            group(vm.gridView, "App installers", "APK files. Installed apps keep working without them", report.installers, ticked)
-            if (bin.isNotEmpty()) {
-                wide {
-                    TickRow("Recycle bin", "${MainViewModel.items(bin.size)}  ·  ${context.bytes(vm.binSize ?: 0)}", withBin, true) { withBin = !withBin }
-                }
-            }
-        }
-        Button({ asking = true }, Modifier.fillMaxWidth().padding(16.dp).height(48.dp), enabled = count > 0, shape = MaterialTheme.shapes.small) {
-            Text(if (count == 0) "Nothing selected" else "Clean ${MainViewModel.items(count)}  ·  ${context.bytes(size)}")
-        }
-    }
-    if (asking) {
-        ConfirmDeleteDialog(count, { asking = false }) {
-            asking = false
-            vm.clean(ticked.values.toList(), withBin)
-        }
-    }
-}
-
-private fun LazyGridScope.group(grid: Boolean, title: String, about: String, files: List<FileEntry>, ticked: MutableMap<String, FileEntry>) {
-    if (files.isEmpty()) return
-    wide(title) {
-        val all = files.all { it.path in ticked }
-        TickRow(title, about, all, true) {
-            if (all) files.forEach { ticked.remove(it.path) } else ticked.putAll(files.associateBy { it.path })
-        }
-    }
-    items(files, key = { it.path }) { f ->
-        val context = LocalContext.current
-        val place = f.path.substringBeforeLast('/').removePrefix(internalRoot).trimStart('/').ifEmpty { "Internal storage" }
-        val tick = { if (ticked.remove(f.path) == null) ticked[f.path] = f }
-        if (grid) FileCell(f, f.path in ticked, tick, tick, if (f.isDirectory) place else context.bytes(f.size))
-        else TickRow(f.name, if (f.isDirectory) place else "${context.bytes(f.size)}  ·  $place", f.path in ticked, false, tick)
-    }
-}
-
-@Composable
-private fun TickRow(title: String, detail: String, on: Boolean, isHeading: Boolean, onClick: () -> Unit) {
-    val type = MaterialTheme.typography
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = if (isHeading) 4.dp else 20.dp, end = 16.dp, top = if (isHeading) 8.dp else 0.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(on, { onClick() })
-        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-            Text(title, style = if (isHeading) type.titleMedium else type.bodyLarge, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            Text(detail, style = type.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-fun BookmarksScreen(vm: MainViewModel, padding: PaddingValues) {
+fun BookmarksScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEntry) -> Unit) {
     if (vm.bookmarks.isEmpty()) {
-        Notice("No bookmarks yet", "Open a folder and choose Add bookmark from the menu.")
+        Notice("No favorites yet", "Hold a file or folder, then More, Add to favorites. Folders can also be added from their menu.")
         return
     }
     Files(vm.gridView, padding = padding) {
         items(vm.bookmarks, key = { it }) {
-            if (vm.gridView) BookmarkCell(it, onRemove = { vm.toggleBookmark(it) }) { vm.open(Screen.Folder(it)) }
-            else BookmarkRow(it, { vm.open(Screen.Folder(it)) }) { vm.toggleBookmark(it) }
+            val remove = { vm.removeFavorites(listOf(it)) }
+            if (vm.gridView) BookmarkCell(it, onRemove = remove) { openFavorite(vm, it, openFile) }
+            else BookmarkRow(it, { openFavorite(vm, it, openFile) }, remove)
         }
     }
 }
 
-private fun folderAt(path: String) = FileEntry(path, path.substringAfterLast('/'), true, 0, 0)
+/** A favorite opens like it would in its folder. One that was moved or deleted says so instead. */
+fun openFavorite(vm: MainViewModel, path: String, openFile: (FileEntry) -> Unit) {
+    val entry = favoriteAt(path)
+    when {
+        entry == null -> vm.say("It is no longer there. Hold it to remove it from favorites")
+        entry.isDirectory -> vm.open(Screen.Folder(path))
+        else -> openFile(entry)
+    }
+}
 
-/** Holding it offers to remove the bookmark. */
+private fun favoriteAt(path: String): FileEntry? = File(path).takeIf { it.exists() }?.let {
+    FileEntry(path, it.name, it.isDirectory, if (it.isDirectory) 0 else it.length(), it.lastModified())
+}
+
+/** Shown even when it is gone, so that it can still be removed. */
+private fun shownAt(path: String) = favoriteAt(path) ?: FileEntry(path, path.substringAfterLast('/'), false, 0, 0)
+
+/** Holding it offers to remove it from favorites. */
 @Composable
 fun BookmarkCell(path: String, modifier: Modifier = Modifier, onRemove: (() -> Unit)? = null, onClick: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box(modifier) {
-        FileCell(remember(path) { folderAt(path) }, false, onClick, { if (onRemove != null) menu = true else onClick() })
+        FileCell(remember(path) { shownAt(path) }, false, onClick, { if (onRemove != null) menu = true else onClick() })
         if (onRemove != null) {
-            DropdownMenu(menu, { menu = false }) { MenuRow("Remove bookmark", R.drawable.ic_close) { menu = false; onRemove() } }
+            DropdownMenu(menu, { menu = false }) { MenuRow("Remove from favorites", R.drawable.ic_close) { menu = false; onRemove() } }
         }
     }
 }
 
 @Composable
 fun BookmarkRow(path: String, onClick: () -> Unit, onRemove: (() -> Unit)? = null) {
+    val entry = remember(path) { favoriteAt(path) }
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        FileMark(remember(path) { folderAt(path) }, 38.dp)
+        FileMark(entry ?: remember(path) { shownAt(path) }, 38.dp)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(path.substringAfterLast('/'), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                path.substringBeforeLast('/').replace(internalRoot, "Internal storage"),
+                if (entry == null) "No longer there" else path.substringBeforeLast('/').replace(internalRoot, "Internal storage"),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (entry == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (onRemove != null) SymbolButton(R.drawable.ic_close, "Remove bookmark", onRemove)
+        if (onRemove != null) SymbolButton(R.drawable.ic_close, "Remove from favorites", onRemove)
     }
 }
 
-@Composable
-fun AppsScreen(vm: MainViewModel, padding: PaddingValues) {
-    val context = LocalContext.current
-    val apps = vm.apps
-    var picked by remember { mutableStateOf<AppItem?>(null) }
-    // Android removes the app after its own prompt has closed, so wait for the news instead of guessing.
-    DisposableEffect(Unit) {
-        val removed = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) = vm.refresh()
-        }
-        val filter = IntentFilter(Intent.ACTION_PACKAGE_REMOVED).apply { addDataScheme("package") }
-        ContextCompat.registerReceiver(context, removed, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose { context.unregisterReceiver(removed) }
-    }
-    fun uninstall(app: AppItem) {
-        runCatching { context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}"))) }
-    }
-    // Apps that came with the phone can't be uninstalled; their options are shown instead.
-    fun hold(app: AppItem) = if (app.isSystem) picked = app else uninstall(app)
-    if (apps == null) {
-        Box(Modifier.padding(padding)) { SlowLoading() }
-        return
-    }
-    Files(vm.gridView, padding = padding) {
-        items(apps, key = { it.packageName }) { app ->
-            if (vm.gridView) Column(
-                Modifier.fillMaxWidth().combinedClickable(onLongClickLabel = "Uninstall", onLongClick = { hold(app) }) { picked = app }.padding(horizontal = 4.dp, vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                AppIcon(app.packageName, 52.dp)
-                Text(
-                    app.label,
-                    Modifier.padding(top = 6.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-                Text(context.bytes(app.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else Row(
-                Modifier.fillMaxWidth().combinedClickable(onLongClickLabel = "Uninstall", onLongClick = { hold(app) }) { picked = app }.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                AppIcon(app.packageName)
-                Column {
-                    Text(app.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        context.bytes(app.size) + if (app.isSystem) "  ·  System app" else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-    picked?.let { app ->
-        val target = Uri.parse("package:${app.packageName}")
-        fun go(intent: Intent?) {
-            picked = null
-            if (intent != null) runCatching { context.startActivity(intent) }
-        }
-        AlertDialog(
-            onDismissRequest = { picked = null },
-            title = { Text(app.label, style = MaterialTheme.typography.titleLarge) },
-            text = {
-                Column {
-                    TextButton({ go(context.packageManager.getLaunchIntentForPackage(app.packageName)) }) { Text("Open") }
-                    TextButton({ go(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, target)) }) { Text("App info and cache") }
-                    if (!app.isSystem) {
-                        TextButton({ picked = null; uninstall(app) }) { Text("Uninstall", color = MaterialTheme.colorScheme.error) }
-                    }
-                }
-            },
-            confirmButton = { TextButton({ picked = null }) { Text("Close") } },
-        )
-    }
-}
-
-@Composable
-private fun AppIcon(packageName: String, size: Dp = 42.dp) {
-    val context = LocalContext.current
-    val icon by produceState<ImageBitmap?>(null, packageName) {
-        value = withContext(Dispatchers.IO) {
-            try {
-                context.packageManager.getApplicationIcon(packageName).toBitmap(144, 144).asImageBitmap()
-            } catch (_: PackageManager.NameNotFoundException) {
-                null
-            }
-        }
-    }
-    Box(Modifier.size(size)) { icon?.let { Image(it, null, Modifier.fillMaxSize()) } }
-}

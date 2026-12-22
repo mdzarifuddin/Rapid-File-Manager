@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -29,11 +30,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import app.filemanagerpro.MainViewModel
@@ -234,10 +236,36 @@ fun ConfirmDeleteDialog(count: Int, onDismiss: () -> Unit, onConfirm: () -> Unit
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Delete ${MainViewModel.items(count)} for good?", style = MaterialTheme.typography.titleLarge) },
-        text = { Text("This can't be undone.", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
             TextButton(onConfirm) { Text("Delete", color = MaterialTheme.colorScheme.error) }
         },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Back on Home would otherwise close the app at once, which is easy to do by accident. */
+@Composable
+fun ExitDialog(working: Boolean, onStay: () -> Unit, onExit: (dontAskAgain: Boolean) -> Unit) {
+    var dontAsk by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onStay,
+        title = { Text("Exit File Manager Pro?", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column {
+                if (working) {
+                    Text("The current task keeps running in the background.", style = MaterialTheme.typography.bodyMedium)
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = if (working) 12.dp else 0.dp)
+                        .toggleable(dontAsk, role = Role.Checkbox) { dontAsk = it },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(dontAsk, null)
+                    Text("Don't ask again", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = { TextButton({ onExit(dontAsk) }) { Text("Exit") } },
+        dismissButton = { TextButton(onStay) { Text("Cancel") } },
     )
 }

@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "targets": [
+    "app/src/main/kotlin/app/filemanagerpro/ui/HomeScreen.kt",
+    "app/src/main/kotlin/app/filemanagerpro/ui/CleanerScreen.kt"
+  ],
+  "items": [
+    {
+      "kind": "file",
+      "value": "app/src/main/kotlin/app/filemanagerpro/ui/HomeScreen.kt",
+      "file": "app/src/main/kotlin/app/filemanagerpro/ui/HomeScreen.kt",
+      "line": 1
+    },
+    {
+      "kind": "handler",
+      "value": "clickable vm.open",
+      "line": 86,
+      "file": "app/src/main/kotlin/app/filemanagerpro/ui/HomeScreen.kt"
+    },
+    {
+      "kind": "handler",
+      "value": "clickable vm.open",
+      "line": 137,
+      "file": "app/src/main/kotlin/app/filemanagerpro/ui/HomeScreen.kt"
+    },
+    {
+      "kind": "handler",
+      "value": "onClick onClick",
+      "line": 187,
+      "file": "app/src/main/kotlin/app/filemanagerpro/ui/HomeScreen.kt"
+    },
+    {
+      "kind": "handler",
+      "value": "onClick onClick",
+      "line": 197,
+      "file": "app/src/main/kotlin/app/filemanagerpro/ui/HomeScreen.kt"
+    },
+    {
+      "kind": "handler",
+      "value": "onClick onClick",
+      "line": 210,
+      "file": "app/src/main/kotlin/app/filemanagerpro/ui/HomeScreen.kt"
+    },
+    {
+      "kind": "handler",
+      "value": "clickable open",
+      "line": 302,
+      "file": "app/src/main/kotlin/app/filemanagerpro/ui/HomeScreen.kt"
+    },
+    {
+      "kind": "handler",
+      "value": "onClick onClick",
+      "line": 322,
+      "file": "app/src/main/kotlin/app/filemanagerpro/ui/HomeScreen.kt"
+    },
+    {
+      "kind": "file",
+      "value": "app/src/main/kotlin/app/filemanagerpro/ui/CleanerScreen.kt",
+      "file": "app/src/main/kotlin/app/filemanagerpro/ui/CleanerScreen.kt",
+      "line": 1
+    },
+    {
+      "kind": "handler",
+      "value": "onClick onOpen",
+      "line": 267,
+      "file": "app/src/main/kotlin/app/filemanagerpro/ui/CleanerScreen.kt"
+    },
+    {
+      "kind": "handler",
+      "value": "onClick onClick",
+      "line": 293,
+      "file": "app/src/main/kotlin/app/filemanagerpro/ui/CleanerScreen.kt"
+    }
+  ]
+}

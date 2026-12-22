@@ -3,7 +3,7 @@
 An Android file manager with tabs, a private vault, archives, a cleaner and built-in readers for PDF and Office files.
 All icons and the logo were drawn for this app.
 
-- Version 0.3.0, Android 11 and newer (made for Android 13)
+- Version 0.4.0, Android 11 and newer (made for Android 13)
 - Native Kotlin and Jetpack Compose, APK about 17 MB, mostly the PDF engine, document fonts, archive reader and player
 - No ads, no tracking. The internet is used only to look for and download new versions
 - Download: the APK of each version is on the [Releases](https://github.com/mdzarifuddin/Rapid-File-Explorar/releases) page
@@ -13,13 +13,14 @@ Last updated: 22 December 2026
 ## Done
 
 **Home**
-- Images, Movies, Documents, Music and Apps buttons
+- Images, Videos, Documents, Music and Apps buttons
 - Storage cards for the phone and SD card
 - Space Analyzer, Cleaner, Recycle bin, Downloads, All tools (opens the side menu)
-- New files list (the eye button hides it) and Bookmarks
+- New files list (the eye button hides it) and Favorites
+- Back on Home asks before closing the app ("Don't ask again" turns this off)
 
 **Tabs**
-- Each place opened from Home gets its own tab, shown in the top bar
+- Each place opened from Home gets its own tab, shown in the top bar. Home stays fixed at the start; the other tabs scroll
 - The page follows your finger while you swipe, slides to the next tab and gives a small vibration. Swipe or tap to switch, cross to close, "Open in new tab" for folders
 - Open folders come back after the app is closed (up to 8). The vault, archives and searches do not
 
@@ -34,15 +35,31 @@ Last updated: 22 December 2026
 - List view shows how many items a folder holds
 - Rename many files at once: number them, replace text or add text, with a preview. Extensions stay and nothing is overwritten
 - Pictures open in the phone's own gallery
-- Videos and music play inside the app, one after another through the folder. Music continues in the background with the phone's own controls
+- Favorites: hold files or folders, More, Add to favorites. Remove them with the cross or by holding one. Missing files say so
+- After copy or cut, a small floating button group shows how many files are waiting, with Paste and a cross to forget them
+- Open as: hold a file, More, Open as. Opens it as text, video, music, picture, PDF, document, archive or in another app, whatever its name says. "Always open .ext files this way" makes it the default; Open as, Clear default undoes it
 - Text editor for notes, lists, code and settings files up to 512 kB (hold a file, More, Edit text; a new text file opens in it). Unsaved text survives if Android closes the app, and changes made by another app are never overwritten
 - Tap an APK to install it. The first time, Android asks to allow installs from this app. APKS and XAPK bundles are not supported
 - Recycle bin with restore. Files stay there until the bin is emptied
 
+**Side menu**
+- Only what Home doesn't show: storage, Downloads, Favorites, archives, APK files, the tools, the vault, app lock, hidden files and Check for updates
+
+**Messages**
+- One message at a time. Tapping the same thing again doesn't line the same message up again
+
+**Player**
+- Videos and music play inside the app, one after another through the folder, and keep playing after Back: a small player at the bottom of the app shows them, with pause, next and close
+- Double tap left or right: 10 seconds back or forward. Swipe up and down on the right for volume, on the left for brightness
+- Only one player shows at a time: while the video or its floating window is open, the small player at the bottom of the app hides
+- Top bar: floating window (drag or pinch to resize), rotate, lock (touches do nothing until you tap the screen and then the unlock button), speed (− and + in steps of 0.05, from 0.25x to 4x; tap the number for normal speed) and a menu with Share, Open with another app and Details
+- Long videos continue where you left them. The notification has a Close button
+- Songs get shuffle and repeat
+
 **Tools**
-- Space Analyzer: space per file type and the largest files
-- Cleaner: old temporary files, empty folders, APK installers, recycle bin. Only ticked items are removed, after a confirmation, and they are deleted for good
-- Apps: tap for open, app info and uninstall; hold an app to uninstall it directly. Android always asks first
+- Space Analyzer: a ring with a color per file type, then each type with its size and share, and the largest files
+- Cleaner: scans folders in parallel and shows folders checked and space found while it works. Groups (temporary files, empty folders, APK installers, recycle bin) each have their own color, can be opened to tick single files, and the Clean button shows how much goes. Only ticked items are removed, after a confirmation, and they are deleted for good. Afterwards it says how much was freed
+- Apps: tap or hold an app for Open, Share APK (named after the app and version), Save APK to Downloads/APKs, App info and Uninstall. Apps split into parts are shared as one .apks file
 
 - Duplicate files: finds copies by their contents, never by name. One copy of each always stays; the others go to the recycle bin
 
@@ -98,7 +115,7 @@ Last updated: 22 December 2026
 
 - If the SD card is pulled out during a move, Android closes the app. In the test the original file was intact.
 - USB drives appear only if Android gives them a normal folder path. Not tested.
-- `Android/data` and `Android/obb` are blocked by Android itself.
+- `Android/data` and `Android/obb` are blocked by Android itself for every file manager since Android 11. The app says so. Opening them would need root or Shizuku.
 - A file opened from the vault is decrypted for a while in the app's private storage and removed when the vault locks. If you open it in another app, such as the gallery, that app may keep its own copy.
 - Deleting a file after encrypting it doesn't physically erase it from the phone's memory chip. No app can guarantee that.
 
@@ -128,6 +145,8 @@ Last updated: 22 December 2026
 | App lock with the phone's PIN | Android 13 emulator | Pass; fingerprint and face not tested |
 | Battery use, USB drive | - | Not tested |
 | 0.3.0: updates, picture viewer for the vault, review fixes | PC: builds, 57 engine tests pass | Not yet tested on a phone or emulator |
+| 0.4.0: Cleaner scan and clean, Analyzer, Home, player lock, rotate, speed, menu, details, floating window | Android 13 emulator (Pixel 6) | Pass |
+| 0.4.0: Apps sheet and share APK, favorites, paste bar, exit question, Open as, mini player, notification Close | - | Builds; not yet tried on the emulator |
 
 On the real phone (Xiaomi, Android 13) the app is installed and starts. Its features have not been tested there yet.
 

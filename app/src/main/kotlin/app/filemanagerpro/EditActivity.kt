@@ -70,6 +70,16 @@ class EditViewModel(application: Application) : AndroidViewModel(application) {
     var isChanged by mutableStateOf(false)
     private var saving = false
     val messages = Channel<String>(Channel.BUFFERED)
+    private val waiting = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /** One of each message at a time, however often the same thing is tapped. */
+    fun say(text: String) {
+        if (waiting.add(text)) messages.trySend(text)
+    }
+
+    fun shown(text: String) {
+        waiting.remove(text)
+    }
 
     /** What the text box starts with: the file, or unsaved changes from last time. */
     var start = ""
@@ -84,7 +94,7 @@ class EditViewModel(application: Application) : AndroidViewModel(application) {
                 if (draft != null && draft != text.text) {
                     start = draft
                     isChanged = true
-                    messages.trySend("Unsaved changes from last time were brought back")
+                    say("Draft restored")
                 }
                 loaded = text
             } catch (e: IOException) {
@@ -107,12 +117,12 @@ class EditViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 loaded = now
                 isChanged = false
-                messages.trySend(if (asCopy) "Saved as ${now.source.name}" else "Saved")
+                say(if (asCopy) "Saved as ${now.source.name}" else "Saved")
                 then()
             } catch (_: ChangedMeanwhileException) {
                 clash = true
             } catch (e: IOException) {
-                messages.trySend("Not saved. ${FileOps.describe(e)}")
+                say("Not saved. ${FileOps.describe(e)}")
             } finally {
                 saving = false
             }
@@ -154,7 +164,7 @@ class EditActivity : ComponentActivity() {
                 var leaving by remember { mutableStateOf(false) }
                 val leave = { if (vm.isChanged) leaving = true else finish() }
                 BackHandler { leave() }
-                LaunchedEffect(Unit) { for (m in vm.messages) snackbar.showSnackbar(m) }
+                LaunchedEffect(Unit) { for (m in vm.messages) try { snackbar.showSnackbar(m) } finally { vm.shown(m) } }
                 Scaffold(
                     Modifier.imePadding(),
                     topBar = {
@@ -188,7 +198,7 @@ class EditActivity : ComponentActivity() {
                 if (leaving) {
                     AlertDialog(
                         onDismissRequest = { leaving = false },
-                        title = { Text("Save your changes?", style = MaterialTheme.typography.titleLarge) },
+                        title = { Text("Save changes?", style = MaterialTheme.typography.titleLarge) },
                         confirmButton = { TextButton({ leaving = false; vm.save(text, false, ::finish) }) { Text("Save") } },
                         dismissButton = {
                             TextButton({ vm.drop(); finish() }) { Text("Don't save", color = MaterialTheme.colorScheme.error) }

@@ -3,6 +3,7 @@ package app.filemanagerpro
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -56,9 +57,13 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import app.filemanagerpro.engine.ArchiveNames
 import app.filemanagerpro.engine.BinItem
 import app.filemanagerpro.engine.FileEntry
@@ -76,6 +81,7 @@ import app.filemanagerpro.ui.ConfirmDeleteDialog
 import app.filemanagerpro.ui.ConflictDialog
 import app.filemanagerpro.ui.DetailsDialog
 import app.filemanagerpro.ui.DuplicatesScreen
+import app.filemanagerpro.ui.ExitDialog
 import app.filemanagerpro.ui.ExtractDialog
 import app.filemanagerpro.ui.FailuresDialog
 import app.filemanagerpro.ui.FileItem
@@ -84,12 +90,15 @@ import app.filemanagerpro.ui.FolderMenu
 import app.filemanagerpro.ui.Frame
 import app.filemanagerpro.ui.HomeScreen
 import app.filemanagerpro.ui.LocalShowHidden
+import app.filemanagerpro.ui.MiniPlayer
 import app.filemanagerpro.ui.NameDialog
 import app.filemanagerpro.ui.NextTabHint
 import app.filemanagerpro.ui.Notice
+import app.filemanagerpro.ui.OpenAs
+import app.filemanagerpro.ui.OpenAsDialog
 import app.filemanagerpro.ui.OperationBar
 import app.filemanagerpro.ui.PasswordDialog
-import app.filemanagerpro.ui.PasteBar
+import app.filemanagerpro.ui.PasteButtons
 import app.filemanagerpro.ui.PictureViewer
 import app.filemanagerpro.ui.RenameManyDialog
 import app.filemanagerpro.ui.SearchField
@@ -107,6 +116,7 @@ import app.filemanagerpro.ui.day
 import app.filemanagerpro.ui.rememberTabSlide
 import app.filemanagerpro.ui.slidesWith
 import app.filemanagerpro.ui.wide
+import com.google.common.util.concurrent.ListenableFuture
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -126,6 +136,7 @@ private sealed interface Dialog {
     data class Purge(val items: List<BinItem>) : Dialog
     data class RenameMany(val entries: List<FileEntry>) : Dialog
     data object ChangePin : Dialog
+    data class OpenWay(val entry: FileEntry) : Dialog
 }
 
 class MainActivity : ComponentActivity() {
@@ -146,6 +157,26 @@ class MainActivity : ComponentActivity() {
         else vm.say("Set a screen lock in your phone's settings first")
     }
 
+    private var askOnExit by mutableStateOf(true)
+
+    /** What plays in the background, for the small player at the bottom. Connected only while this screen is visible. */
+    private var media by mutableStateOf<MediaController?>(null)
+    private var connecting: ListenableFuture<MediaController>? = null
+
+    override fun onStart() {
+        super.onStart()
+        val future = MediaController.Builder(this, SessionToken(this, ComponentName(this, MusicService::class.java))).buildAsync()
+        connecting = future
+        future.addListener({ if (connecting === future) media = runCatching { future.get() }.getOrNull() }, ContextCompat.getMainExecutor(this))
+    }
+
+    override fun onStop() {
+        media = null
+        connecting?.let(MediaController::releaseFuture)
+        connecting = null
+        super.onStop()
+    }
+
     /** A picture from the vault, shown here instead of in the gallery. */
     private var picture by mutableStateOf<File?>(null)
 
@@ -154,6 +185,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         appLock = (application as App).guard.isOn
+        askOnExit = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("askOnExit", true)
         if (savedInstanceState == null) vm.checkForUpdate(byUser = false)
         // White status bar icons: the bar behind them is always dark.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
@@ -206,11 +238,18 @@ class MainActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val selecting = vm.selected.isNotEmpty()
 
+        // Registered first, so that closing the menu or a selection still comes before it.
+        var exiting by remember { mutableStateOf(false) }
+        BackHandler(!selecting && vm.current == 0 && askOnExit) { exiting = true }
         BackHandler(selecting || vm.current > 0, vm::back)
         BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
         LaunchedEffect(Unit) {
             for (m in vm.messages) {
-                val result = snackbar.showSnackbar(m.text, if (m.undo != null) "Undo" else null, duration = SnackbarDuration.Short)
+                val result = try {
+                    snackbar.showSnackbar(m.text, if (m.undo != null) "Undo" else null, duration = SnackbarDuration.Short)
+                } finally {
+                    vm.shown(m)
+                }
                 if (result == SnackbarResult.ActionPerformed) m.undo?.invoke()
             }
         }
@@ -306,13 +345,17 @@ class MainActivity : ComponentActivity() {
                             onCompress = { dialog = Dialog.Compress(vm.selected.values.toList()) },
                             onExtract = { dialog = Dialog.Extract(vm.selected.keys.first()) },
                             onOpenWith = { openElsewhere(vm.selected.values.first(), choose = true) },
+                            onOpenAs = { dialog = Dialog.OpenWay(vm.selected.values.first()); vm.selected.clear() },
                             onShare = { share(vm.selected.values.toList()) },
                         )
                         running != null -> OperationBar(running, vm::cancelOperation)
-                        clip != null && screen is Screen.Folder -> PasteBar(clip, vm::clearClipboard, vm::paste)
+                        else -> media?.takeUnless { PlayerActivity.onScreen }?.let { MiniPlayer(it) { path -> PlayerActivity.open(this@MainActivity, path) } }
                     }
                 },
                 snackbarHost = { SnackbarHost(snackbar) },
+                floatingActionButton = {
+                    vm.clipboard?.takeIf { !selecting && op == null }?.let { PasteButtons(it, screen is Screen.Folder, vm::clearClipboard, vm::paste) }
+                },
             ) { padding ->
                 NextTabHint(slide, vm.tabs.map { title(it.stack.last()) to icon(it.stack.last()) }, vm.current)
                 // Remembers the scroll position of every folder on the way back.
@@ -322,7 +365,7 @@ class MainActivity : ComponentActivity() {
                             Screen.Home -> HomeScreen(vm, padding, { scope.launch { drawer.open() } }, ::openFile)
                             Screen.Analyzer -> AnalyzerScreen(vm, padding, ::openFile)
                             Screen.Cleaner -> CleanerScreen(vm, padding)
-                            Screen.Bookmarks -> BookmarksScreen(vm, padding)
+                            Screen.Bookmarks -> BookmarksScreen(vm, padding, ::openFile)
                             Screen.Apps -> AppsScreen(vm, padding)
                             Screen.Duplicates -> DuplicatesScreen(vm, padding, ::openFile)
                             Screen.Vault -> VaultScreen(vm, padding)
@@ -340,8 +383,15 @@ class MainActivity : ComponentActivity() {
         }
 
         Dialogs(dialog) { dialog = it }
+        if (exiting) ExitDialog(working = op != null, onStay = { exiting = false }) { dontAsk ->
+            if (dontAsk) {
+                askOnExit = false
+                getSharedPreferences("settings", MODE_PRIVATE).edit { putBoolean("askOnExit", false) }
+            }
+            finish()
+        }
         vm.update?.let { UpdateDialog(it, vm.updateProgress, vm::downloadUpdate, vm::postponeUpdate, vm::cancelUpdate) }
-        picture?.let { PictureViewer(it) { picture = null } }
+        picture?.let { PictureViewer(it, secure = it.path.startsWith((application as App).vaultPreviews.path)) { picture = null } }
         LaunchedEffect(vm.vaultOpen) { if (!vm.vaultOpen) picture = null }
         op?.question?.let { ConflictDialog(it) }
         if (vm.failures.isNotEmpty()) FailuresDialog(vm.failures) { vm.failures = emptyList() }
@@ -352,7 +402,7 @@ class MainActivity : ComponentActivity() {
         Screen.Bin -> R.drawable.ic_delete
         Screen.Analyzer -> R.drawable.ic_pie_chart
         Screen.Cleaner -> R.drawable.ic_cleaning_services
-        Screen.Bookmarks -> R.drawable.ic_bookmark
+        Screen.Bookmarks -> R.drawable.ic_star
         Screen.Apps -> R.drawable.ic_android
         Screen.Duplicates -> R.drawable.ic_content_copy
         Screen.Vault -> R.drawable.ic_lock
@@ -364,9 +414,9 @@ class MainActivity : ComponentActivity() {
     private fun title(screen: Screen): String = when (screen) {
         Screen.Home -> "Home"
         Screen.Bin -> "Recycle bin"
-        Screen.Analyzer -> "Space Analyzer"
+        Screen.Analyzer -> "Space analyzer"
         Screen.Cleaner -> "Cleaner"
-        Screen.Bookmarks -> "Bookmarks"
+        Screen.Bookmarks -> "Favorites"
         Screen.Apps -> "Apps"
         Screen.Duplicates -> "Duplicates"
         Screen.Vault -> "Vault"
@@ -381,7 +431,7 @@ class MainActivity : ComponentActivity() {
         val items = vm.binItems
         when {
             items == null -> Box(Modifier.padding(padding)) { SlowLoading() }
-            items.isEmpty() -> Notice("The recycle bin is empty", "Deleted files stay here until you empty the bin.")
+            items.isEmpty() -> Notice("The bin is empty", null)
             else -> Files(vm.gridView, padding = padding) {
                 wide {
                     Text(
@@ -414,6 +464,14 @@ class MainActivity : ComponentActivity() {
             }
             is Dialog.RenameMany -> RenameManyDialog(dialog.entries, taken, close) { close(); vm.batchRename(dialog.entries, it) }
             Dialog.ChangePin -> ChangePinDialog(vm, close)
+            is Dialog.OpenWay -> {
+                val ext = dialog.entry.extension
+                OpenAsDialog(dialog.entry.name, ext, defaultWay(ext), close, { close(); setDefaultWay(ext, null) }) { way, always ->
+                    close()
+                    if (always && ext.isNotEmpty()) setDefaultWay(ext, way)
+                    openAs(dialog.entry, way)
+                }
+            }
             is Dialog.Details -> DetailsDialog(dialog.entries, vm, close)
             is Dialog.Bin -> AlertDialog(
                 onDismissRequest = close,
@@ -445,7 +503,7 @@ class MainActivity : ComponentActivity() {
         val permission = Manifest.permission.POST_NOTIFICATIONS
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED || prefs.getBoolean("askedNotifications", false)) return
-        prefs.edit().putBoolean("askedNotifications", true).apply()
+        prefs.edit { putBoolean("askedNotifications", true) }
         askNotifications.launch(permission)
     }
 
@@ -455,13 +513,40 @@ class MainActivity : ComponentActivity() {
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(entry.extension) ?: "application/octet-stream"
 
     /** Documents, archives, videos and music open inside the app, pictures in the gallery, the rest in the app Android picks. */
-    private fun openFile(entry: FileEntry) = when {
+    private fun openFile(entry: FileEntry): Unit = when {
         isFromVault(entry) -> openFromVault(entry)
+        defaultWay(entry.extension) != null -> openAs(entry, defaultWay(entry.extension)!!)
         ArchiveNames.isArchive(entry.name) -> vm.open(Screen.Zip(entry.path))
         Kind.of(entry.extension) == Kind.IMAGE -> openInGallery(entry)
         PlayerActivity.canPlay(Kind.of(entry.extension)) -> PlayerActivity.open(this, entry.path)
         Office.canOpen(entry.name) -> Office.open(this, File(entry.path))
         else -> openElsewhere(entry, choose = false)
+    }
+
+    // "Open as": a chosen way to open a kind of file, kept per extension.
+    private val ways by lazy { getSharedPreferences("openAs", MODE_PRIVATE) }
+
+    private fun defaultWay(extension: String): OpenAs? =
+        extension.takeIf { it.isNotEmpty() }?.let { ways.getString(it, null) }?.let { name -> OpenAs.entries.firstOrNull { it.name == name } }
+
+    private fun setDefaultWay(extension: String, way: OpenAs?) {
+        ways.edit { if (way == null) remove(extension) else putString(extension, way.name) }
+        if (way == null) vm.say(".$extension files open the usual way again")
+        else vm.say(".$extension files now open as ${way.label.lowercase()}. Change it with Open as")
+    }
+
+    private fun openAs(entry: FileEntry, way: OpenAs) {
+        val file = File(entry.path)
+        when (way) {
+            OpenAs.TEXT -> EditActivity.open(this, entry.path)
+            OpenAs.VIDEO -> PlayerActivity.open(this, entry.path, asVideo = true)
+            OpenAs.MUSIC -> PlayerActivity.open(this, entry.path, asVideo = false)
+            OpenAs.PICTURE -> picture = file
+            OpenAs.PDF -> Office.open(this, file, asPdf = true)
+            OpenAs.DOCUMENT -> Office.open(this, file, asPdf = false)
+            OpenAs.ARCHIVE -> vm.open(Screen.Zip(entry.path))
+            OpenAs.OTHER -> openElsewhere(entry, choose = true)
+        }
     }
 
     private fun isFromVault(entry: FileEntry) = entry.path.startsWith((application as App).vaultPreviews.path + "/")
@@ -513,17 +598,17 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(if (choose) Intent.createChooser(intent, null) else intent)
         } catch (_: ActivityNotFoundException) {
-            vm.messages.trySend(Message("No app on this phone can open this file"))
+            vm.post(Message("No app can open this file"))
         }
     }
 
     private fun share(entries: List<FileEntry>) {
         if (entries.any { it.isDirectory }) {
-            vm.messages.trySend(Message("Folders can't be shared. Open the folder and select its files"))
+            vm.post(Message("Folders can't be shared"))
             return
         }
         if (entries.size > MAX_SHARE) {
-            vm.messages.trySend(Message("You can share up to $MAX_SHARE files at once"))
+            vm.post(Message("You can share up to $MAX_SHARE files at once"))
             return
         }
         val uris = entries.map { uriOf(it.path) }

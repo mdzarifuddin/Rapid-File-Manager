@@ -1,5 +1,6 @@
 package app.filemanagerpro.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -20,12 +21,16 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -40,8 +45,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.filemanagerpro.Clipboard
@@ -69,12 +77,12 @@ fun BrowserScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEntr
         if (vm.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         when (val content = vm.content) {
             Content.Loading -> SlowLoading()
-            is Content.Failed -> Notice("This folder can't be opened", content.reason, "Try again", vm::refresh)
+            is Content.Failed -> Notice("Can't open this folder", content.reason, "Try again", vm::refresh)
             is Content.Ready -> if (content.items.isEmpty()) {
                 when {
                     screen !is Screen.Search -> Notice(if (screen is Screen.Folder) "This folder is empty" else "Nothing here yet", null)
-                    vm.query.isBlank() -> Notice("Type part of a name", if (screen.root == null) "Searches all storage" else "Searches this folder and everything inside it")
-                    !vm.searching -> Notice("No matches", "Nothing here has \"${vm.query.trim()}\" in its name.")
+                    vm.query.isBlank() -> Notice(if (screen.root == null) "Search all storage" else "Search this folder", null)
+                    !vm.searching -> Notice("No matches", null)
                 }
             } else {
                 val bottom = PaddingValues(bottom = padding.calculateBottomPadding())
@@ -204,7 +212,7 @@ private fun BottomPanel(colored: Boolean = false, content: @Composable () -> Uni
 }
 
 @Composable
-fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit, onNewTab: () -> Unit, onCompress: () -> Unit, onExtract: () -> Unit, onOpenWith: () -> Unit, onShare: () -> Unit, onEdit: () -> Unit, onVault: () -> Unit) {
+fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit, onNewTab: () -> Unit, onCompress: () -> Unit, onExtract: () -> Unit, onOpenWith: () -> Unit, onOpenAs: () -> Unit, onShare: () -> Unit, onEdit: () -> Unit, onVault: () -> Unit) {
     val entries = vm.selected.values
     var more by remember { mutableStateOf(false) }
     BottomPanel(colored = true) {
@@ -222,6 +230,11 @@ fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit,
                         more = false
                         vm.setHidden(entries.toList(), !allHidden)
                     }
+                    val allFavorites = entries.isNotEmpty() && entries.all { it.path in vm.bookmarks }
+                    MenuRow(if (allFavorites) "Remove from favorites" else "Add to favorites", R.drawable.ic_star) {
+                        more = false
+                        if (allFavorites) vm.removeFavorites(entries.map { it.path }) else vm.addFavorites(entries.toList())
+                    }
                     if (entries.singleOrNull()?.isDirectory == true) {
                         MenuRow("Open in new tab", R.drawable.ic_add) { more = false; onNewTab() }
                     }
@@ -232,7 +245,8 @@ fun SelectionBar(vm: MainViewModel, onRename: () -> Unit, onDetails: () -> Unit,
                     }
                     if (entries.none { it.isDirectory }) MenuRow("Move to vault", R.drawable.ic_lock) { more = false; onVault() }
                     if (entries.singleOrNull()?.isDirectory == false) {
-                        MenuRow("Open with another app", R.drawable.ic_android) { more = false; onOpenWith() }
+                        MenuRow("Open as", R.drawable.ic_open_in_new) { more = false; onOpenAs() }
+                        MenuRow("Open with", R.drawable.ic_android) { more = false; onOpenWith() }
                     }
                     MenuRow("Details", R.drawable.ic_info) { more = false; onDetails() }
                 }
@@ -265,20 +279,27 @@ fun MenuRow(label: String, icon: Int, enabled: Boolean = true, onClick: () -> Un
     )
 }
 
+/** What was copied or cut, as a small floating group: the count, Paste, and a cross to forget it. */
 @Composable
-fun PasteBar(clip: Clipboard, onCancel: () -> Unit, onPaste: () -> Unit) {
-    BottomPanel {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("${MainViewModel.items(clip.paths.size)} to ${if (clip.move) "move" else "copy"}", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Open the folder you want",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+fun PasteButtons(clip: Clipboard, canPaste: Boolean, onCancel: () -> Unit, onPaste: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val what = "${MainViewModel.items(clip.paths.size)} ${if (clip.move) "cut" else "copied"}"
+    Surface(shape = CircleShape, color = colors.primaryContainer, shadowElevation = 6.dp) {
+        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            BadgedBox(
+                badge = { Badge { Text("${clip.paths.size}") } },
+                Modifier.padding(start = 10.dp, end = 6.dp).semantics(mergeDescendants = true) { contentDescription = what },
+            ) {
+                Icon(painterResource(if (clip.move) R.drawable.ic_content_cut else R.drawable.ic_content_copy), null, Modifier.size(22.dp), colors.onPrimaryContainer)
+            }
+            IconButton(onPaste, enabled = canPaste) {
+                Icon(
+                    painterResource(R.drawable.ic_content_paste),
+                    if (canPaste) "Paste here" else "Open a folder to paste",
+                    tint = if (canPaste) colors.primary else colors.onPrimaryContainer.copy(alpha = 0.38f),
                 )
             }
-            TextButton(onCancel) { Text("Cancel") }
-            Button(onPaste, shape = MaterialTheme.shapes.small) { Text("Paste") }
+            IconButton(onCancel) { Icon(painterResource(R.drawable.ic_close), "Clear", tint = colors.onPrimaryContainer) }
         }
     }
 }

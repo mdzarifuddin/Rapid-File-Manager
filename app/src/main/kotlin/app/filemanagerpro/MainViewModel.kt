@@ -90,6 +90,8 @@ data class HomeData(
 
 data class Clipboard(val paths: List<String>, val move: Boolean)
 
+private const val APPS_OWN = "Android keeps this folder for its apps. No file manager can open it without root or Shizuku"
+
 class Message(val text: String, val undo: (() -> Unit)? = null)
 
 class MainViewModel(application: Application, private val saved: SavedStateHandle) : AndroidViewModel(application) {
@@ -145,6 +147,13 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
         private set
     var junk by mutableStateOf<JunkReport?>(null)
         private set
+    /** While the cleaner looks: folders checked and bytes found so far. */
+    var scanFolders by mutableStateOf(0)
+        private set
+    var scanFound by mutableStateOf(0L)
+        private set
+    /** Bytes the last clean gave back, shown once on the cleaner. */
+    var freed by mutableStateOf<Long?>(null)
     var apps by mutableStateOf<List<AppItem>?>(null)
         private set
 
@@ -182,6 +191,18 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
     /** Selected paths. A state map, so toggling one row redraws only that row. */
     val selected = mutableStateMapOf<String, FileEntry>()
     val messages = Channel<Message>(Channel.BUFFERED)
+    /** Texts waiting or on screen. Tapping the same thing again doesn't line up the same message again. */
+    private val waiting = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    fun post(message: Message) {
+        // A message with Undo is always shown: each one undoes its own files.
+        if (message.undo == null && !waiting.add(message.text)) return
+        if (messages.trySend(message).isFailure) waiting.remove(message.text)
+    }
+
+    fun shown(message: Message) {
+        waiting.remove(message.text)
+    }
     val operation = app.operations.running
 
     private var loading: CoroutineJob? = null
@@ -310,7 +331,15 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
 
     fun onResume() {
         hasAccess = Environment.isExternalStorageManager()
-        if (hasAccess) refresh()
+        if (!hasAccess) return
+        // Coming back from a file must not start a long scan over; "Scan again" and file changes still do.
+        val kept = when (screen) {
+            Screen.Cleaner -> junk != null
+            Screen.Apps -> apps != null
+            Screen.Duplicates -> duplicates != null
+            else -> false
+        }
+        if (!kept) refresh()
     }
 
     fun refresh() = refresh(typing = false)
@@ -404,9 +433,14 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
                     sizes = perKind
                 }
                 Screen.Cleaner -> {
+                    junk = null
                     val (found, bin) = withContext(Dispatchers.IO) {
                         val context = currentCoroutineContext()
-                        app.junk.scan(app.drives.list().map { Paths.get(it.path) }) { context.isActive } to app.bin.list()
+                        withContext(Dispatchers.Main) { scanFolders = 0; scanFound = 0 }
+                        app.junk.scan(app.drives.list().map { Paths.get(it.path) }, onProgress = { folders, found ->
+                            scanFolders = folders
+                            scanFound = found
+                        }) { context.isActive } to app.bin.list()
                     }
                     binItems = bin
                     binSize = measure(bin.map { it.entry }).first
@@ -428,10 +462,13 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
             else -> Content.Ready(emptyList())
         }
     } catch (e: IOException) {
-        Content.Failed(FileOps.describe(e))
+        Content.Failed(if (target is Screen.Folder && isAppsOwn(target.path)) APPS_OWN else FileOps.describe(e))
     } catch (_: SecurityException) {
         Content.Failed("Android doesn't allow access here")
     }
+
+    /** Android/data and Android/obb, on the phone or a card. Since Android 11 these belong to each app alone. */
+    private fun isAppsOwn(path: String) = Regex("/Android/(data|obb)(/|$)").containsMatchIn(path)
 
     // View options
 
@@ -454,8 +491,24 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
         refresh()
     }
 
-    fun toggleBookmark(path: String) {
-        bookmarks = if (path in bookmarks) bookmarks - path else bookmarks + path
+    /** Favorites: files and folders kept at hand. Stored under the old name "bookmarks", which held folders only. */
+    fun toggleBookmark(path: String) = setFavorites(if (path in bookmarks) bookmarks - path else bookmarks + path)
+
+    fun addFavorites(entries: List<FileEntry>) {
+        val added = entries.map { it.path }.filter { it !in bookmarks }
+        setFavorites(bookmarks + added)
+        selected.clear()
+        say(if (added.isEmpty()) "Already in favorites" else "${items(added.size)} added to favorites")
+    }
+
+    fun removeFavorites(paths: Collection<String>) {
+        setFavorites(bookmarks - paths.toSet())
+        selected.clear()
+        say("Removed from favorites")
+    }
+
+    private fun setFavorites(paths: List<String>) {
+        bookmarks = paths.distinct()
         prefs.edit { putString("bookmarks", bookmarks.joinToString("\n")) }
     }
 
@@ -524,7 +577,13 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
     fun clean(ticked: List<FileEntry>, withBin: Boolean) {
         val (folders, files) = ticked.partition { it.isDirectory }
         val bin = if (withBin) binItems.orEmpty() else emptyList()
-        run("Cleaning ${items(ticked.size + bin.size)}", "removed") { job ->
+        val sizes = files.associate { it.path to it.size }
+        val binBytes = if (withBin) binSize ?: 0 else 0
+        run("Cleaning ${items(ticked.size + bin.size)}", "removed", after = { result ->
+            // Only what really went, and nothing if it was stopped.
+            val failed = result.failures.sumOf { sizes[it.path] ?: 0 }
+            freed = if (result.cancelled || result.done == 0) null else sizes.values.sum() - failed + if (result.failures.isEmpty()) binBytes else 0
+        }) { job ->
             val results = listOf(
                 app.ops.delete(files.map { Paths.get(it.path) }, job),
                 app.junk.removeEmpty(folders.map { Paths.get(it.path) }, job),
@@ -571,10 +630,11 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
 
     fun cancelOperation() = app.operations.cancel()
 
-    private fun run(title: String, verb: String, undo: (() -> Unit)? = null, work: (Job) -> OpResult) {
+    private fun run(title: String, verb: String, undo: (() -> Unit)? = null, after: (OpResult) -> Unit = {}, work: (Job) -> OpResult) {
         app.operations.start(title, work) { result ->
             app.media.update(result.outputs)
             withContext(Dispatchers.Main) {
+                after(result)
                 refresh()
                 if (result.failures.isNotEmpty()) failures = result.failures
                 val text = when {
@@ -583,7 +643,7 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
                     result.skipped > 0 -> "Nothing changed. ${items(result.skipped)} skipped"
                     else -> return@withContext
                 }
-                messages.trySend(Message(text, undo.takeIf { result.done > 0 }))
+                post(Message(text, undo.takeIf { result.done > 0 }))
             }
         }
     }
@@ -685,11 +745,11 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
 
     /** The PIN dialog is already closed by now, so the outcome is told in a message. */
     fun changeVaultPin(pin: String) {
-        if (vaultBusy) return say("The PIN was not changed. Try again in a moment")
+        if (vaultBusy) return say("PIN not changed. Try again")
         vaultStep {
             try {
                 app.vault.changePin(pin)
-                say("The PIN was changed")
+                say("PIN changed")
             } catch (e: IOException) {
                 say("The PIN was not changed. ${FileOps.describe(e)}")
             }
@@ -704,7 +764,7 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
 
     /** From the selection: goes to the vault, which asks for the PIN first when it is locked. */
     fun moveToVault(entries: List<FileEntry>) {
-        if (entries.any { it.isDirectory }) return say("Only files can go into the vault. Open the folder and select its files")
+        if (entries.any { it.isDirectory }) return say("Folders can't go into the vault")
         val paths = entries.map { it.path }
         selected.clear()
         if (app.vaultOpen) addToVault(paths) else {
@@ -791,7 +851,7 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
     }
 
     fun say(text: String) {
-        messages.trySend(Message(text))
+        post(Message(text))
     }
 
     fun rename(entry: FileEntry, name: String) = quick {
@@ -841,7 +901,7 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
                 }
             }
             refresh()
-            if (text != null) messages.trySend(Message(text))
+            if (text != null) post(Message(text))
         }
     }
 

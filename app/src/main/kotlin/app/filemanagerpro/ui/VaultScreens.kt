@@ -127,7 +127,7 @@ private fun NewPin(onPin: (String?) -> Unit) {
 @Composable
 private fun SetUp(vm: MainViewModel) {
     var pin by remember { mutableStateOf<String?>(null) }
-    Page("Private vault", "Files in the vault are encrypted and leave the gallery and all other apps. They open only here, with your PIN. Choose one that differs from your phone's.") {
+    Page("Vault", "Files in the vault are encrypted and leave the gallery and all other apps. They open only here, with your PIN. Choose one that differs from your phone's.") {
         NewPin { pin = it }
         Problem(vm.vaultProblem)
         MainButton(if (vm.vaultBusy) "Setting up…" else "Create vault", pin != null && !vm.vaultBusy) { pin?.let(vm::createVault) }
@@ -169,7 +169,7 @@ private fun Locked(vm: MainViewModel) {
         return
     }
     val waiting = vm.toVault.size
-    Page("Private vault", if (waiting > 0) "Enter your PIN to add ${MainViewModel.items(waiting)}." else "Enter your PIN.") {
+    Page("Vault", if (waiting > 0) "Enter your PIN to add ${MainViewModel.items(waiting)}." else "Enter your PIN.") {
         val go = { if (pin.length >= Vault.MIN_PIN && !vm.vaultBusy) vm.unlockVault(pin) { pin = "" } }
         PinField(pin, "PIN", onDone = go) { pin = it }
         Problem(vm.vaultProblem)
@@ -261,7 +261,7 @@ fun DuplicatesScreen(vm: MainViewModel, padding: PaddingValues, openFile: (app.f
         return
     }
     if (groups.isEmpty()) {
-        Notice("No duplicate files", "Every file here is different.")
+        Notice("No duplicates", null)
         return
     }
     val ticked = remember(groups) { mutableStateListOf<String>().apply { groups.forEach { g -> g.files.drop(1).mapTo(this) { it.path } } } }

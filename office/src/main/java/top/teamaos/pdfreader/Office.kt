@@ -18,8 +18,9 @@ object Office {
     fun canOpen(name: String): Boolean =
         OfficeFormats.extensionOf(name).let { it.isEmpty() || it == "pdf" || it in OfficeFormats.EXTENSIONS }
 
-    fun open(context: Context, file: File) {
-        val screen = if (OfficeFormats.extensionOf(file.name) == "pdf") ReaderActivity::class.java else OfficeActivity::class.java
+    /** [asPdf] opens a file in the PDF reader whatever its name says. */
+    fun open(context: Context, file: File, asPdf: Boolean = OfficeFormats.extensionOf(file.name) == "pdf") {
+        val screen = if (asPdf) ReaderActivity::class.java else OfficeActivity::class.java
         context.startActivity(Intent(context, screen).setData(Uri.fromFile(file)))
     }
 

@@ -34,12 +34,13 @@ import coil3.request.ImageRequest
 import java.io.File
 
 /**
- * Shows a picture from the vault without handing it to the gallery, which would keep thumbnails and copies of its own.
- * Not kept in the image cache either, so nothing of it stays in memory once the vault locks.
+ * Shows a picture inside the app: from the vault, so the gallery never keeps thumbnails or copies of it,
+ * and any file opened as a picture. Not kept in the image cache, so nothing of it stays in memory once the vault locks.
  */
 @Composable
-fun PictureViewer(file: File, onClose: () -> Unit) {
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+fun PictureViewer(file: File, secure: Boolean, onClose: () -> Unit) {
+    val policy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, securePolicy = policy)) {
         var scale by remember { mutableFloatStateOf(1f) }
         var offset by remember { mutableStateOf(Offset.Zero) }
         val context = LocalContext.current

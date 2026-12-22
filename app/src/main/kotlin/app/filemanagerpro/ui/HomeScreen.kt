@@ -73,7 +73,7 @@ fun HomeScreen(vm: MainViewModel, padding: PaddingValues, openMenu: () -> Unit, 
     ) {
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             KindButton("Images", R.drawable.ic_image_fill, Color(0xFFFFC61A), Color(0xFFF39C00)) { vm.open(Screen.Media(Category.IMAGES)) }
-            KindButton("Movies", R.drawable.ic_videocam_fill, Color(0xFF2CDCC4), Color(0xFF0EAE95)) { vm.open(Screen.Media(Category.VIDEOS)) }
+            KindButton("Videos", R.drawable.ic_videocam_fill, Color(0xFF2CDCC4), Color(0xFF0EAE95)) { vm.open(Screen.Media(Category.VIDEOS)) }
             KindButton("Documents", R.drawable.ic_description_fill, Color(0xFF3DA5FB), Color(0xFF1F6FEB)) { vm.open(Screen.Media(Category.DOCUMENTS)) }
             KindButton("Music", R.drawable.ic_music_note, Color(0xFFFF6B88), Color(0xFFF03A60)) { vm.open(Screen.Media(Category.AUDIO)) }
             KindButton("Apps", R.drawable.ic_android, Color(0xFFDB62F0), Color(0xFFA633CC)) { vm.open(Screen.Apps) }
@@ -84,26 +84,23 @@ fun HomeScreen(vm: MainViewModel, padding: PaddingValues, openMenu: () -> Unit, 
             }
         }
         Card(Modifier.clickable { vm.open(Screen.Analyzer) }) {
-            Row(Modifier.padding(horizontal = 14.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(42.dp).drawBehind {
+                    Modifier.size(34.dp).drawBehind {
                         drawArc(Color(0xFF2B82F0), 45f, 225f, true)
                         drawArc(Color(0xFF85BDF9), 270f, 90f, true)
                         drawArc(Color(0xFFFFC014), 0f, 45f, true)
                     },
                 )
-                Column(Modifier.padding(start = 14.dp)) {
-                    Text("Space Analyzer", style = MaterialTheme.typography.titleMedium)
-                    Text("See what fills your phone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text("Space analyzer", Modifier.padding(start = 14.dp), style = MaterialTheme.typography.titleMedium)
             }
         }
         Card {
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                ToolButton("Cleaner", R.drawable.ic_cleaning_services_fill, Color(0xFF14BFA6)) { vm.open(Screen.Cleaner) }
-                ToolButton("Recycle bin", R.drawable.ic_delete_fill, Color(0xFFC04BE0)) { vm.open(Screen.Bin) }
-                ToolButton("Downloads", R.drawable.ic_download, Color(0xFFF5B000)) { vm.open(downloads) }
-                ToolButton("All tools", R.drawable.ic_grid_view_fill, Color(0xFFA9B1B9), openMenu)
+                ToolButton("Cleaner", R.drawable.ic_cleaning_services_fill) { vm.open(Screen.Cleaner) }
+                ToolButton("Recycle bin", R.drawable.ic_delete_fill) { vm.open(Screen.Bin) }
+                ToolButton("Downloads", R.drawable.ic_download) { vm.open(downloads) }
+                ToolButton("All tools", R.drawable.ic_grid_view_fill, openMenu)
             }
         }
         Card {
@@ -122,9 +119,17 @@ fun HomeScreen(vm: MainViewModel, padding: PaddingValues, openMenu: () -> Unit, 
             }
         }
         Card {
-            Text("Bookmarks", Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp), style = MaterialTheme.typography.titleMedium)
-            key(vm.gridView) { FirstBookmarks(vm.gridView, vm.bookmarks.take(4)) { vm.open(Screen.Folder(it)) } }
-            Text(
+            Text("Favorites", Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp), style = MaterialTheme.typography.titleMedium)
+            if (vm.bookmarks.isEmpty()) {
+                Text(
+                    "Hold a file, then More, Add to favorites",
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            key(vm.gridView) { FirstBookmarks(vm.gridView, vm.bookmarks.take(4)) { openFavorite(vm, it, openFile) } }
+            if (vm.bookmarks.isNotEmpty()) Text(
                 "View all  >",
                 Modifier.fillMaxWidth().clickable { vm.open(Screen.Bookmarks) }.padding(14.dp),
                 style = MaterialTheme.typography.bodyLarge,
@@ -173,21 +178,21 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer).then(modifier), content = content)
 }
 
-/** Wide rounded button with a white symbol. */
+/** Wide rounded button for a kind of file, each in its own color. */
 @Composable
 private fun RowScope.KindButton(label: String, icon: Int, top: Color, bottom: Color, onClick: () -> Unit) {
     Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(50.dp, 40.dp).background(Brush.verticalGradient(listOf(top, bottom)), CircleShape), Alignment.Center) {
-            Icon(painterResource(icon), null, Modifier.size(25.dp), Color.White)
+        Box(Modifier.size(56.dp, 40.dp).background(Brush.verticalGradient(listOf(top, bottom)), CircleShape), Alignment.Center) {
+            Icon(painterResource(icon), null, Modifier.size(24.dp), Color.White)
         }
-        Text(label, Modifier.padding(top = 9.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(label, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
     }
 }
 
 @Composable
-private fun RowScope.ToolButton(label: String, icon: Int, color: Color, onClick: () -> Unit) {
+private fun RowScope.ToolButton(label: String, icon: Int, onClick: () -> Unit) {
     Column(Modifier.weight(1f).clickable(onClick = onClick).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(painterResource(icon), null, Modifier.size(34.dp), color)
+        Icon(painterResource(icon), null, Modifier.size(28.dp), MaterialTheme.colorScheme.primary)
         Text(label, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
     }
 }
@@ -245,24 +250,26 @@ fun SideMenu(
             Spacer(Modifier.height(10.dp))
             Text("File Manager Pro", style = MaterialTheme.typography.headlineSmall, color = Frame.text)
         }
-        MenuGroup("Local") {
-            MenuItem("Home", R.drawable.ic_home, current == Screen.Home) { goTo(Screen.Home) }
+        // Only what Home doesn't already show: the kinds of files on Home are not repeated here.
+        MenuGroup("Files") {
             for (d in data?.drives.orEmpty()) {
                 val target = Screen.Folder(d.path)
                 MenuItem(d.name, if (d.isPrimary) R.drawable.ic_smartphone else R.drawable.ic_sd_card, current == target) { goTo(target) }
             }
             Item(Shortcut("Downloads", R.drawable.ic_download, downloads), current, goTo)
-            Item(Shortcut("Bookmarks", R.drawable.ic_bookmark, Screen.Bookmarks), current, goTo)
-        }
-        MenuGroup("Library") {
-            for (c in Category.entries) Item(Shortcut(c.label, c.icon, Screen.Media(c)), current, goTo)
-            Item(Shortcut("Apps", R.drawable.ic_grid_view, Screen.Apps), current, goTo)
+            Item(Shortcut("Favorites", R.drawable.ic_star, Screen.Bookmarks), current, goTo)
+            Item(Shortcut(Category.ARCHIVES.label, Category.ARCHIVES.icon, Screen.Media(Category.ARCHIVES)), current, goTo)
+            Item(Shortcut(Category.APKS.label, Category.APKS.icon, Screen.Media(Category.APKS)), current, goTo)
         }
         MenuGroup("Tools") {
-            Item(Shortcut("Space Analyzer", R.drawable.ic_pie_chart, Screen.Analyzer), current, goTo)
+            Item(Shortcut("Space analyzer", R.drawable.ic_pie_chart, Screen.Analyzer), current, goTo)
             Item(Shortcut("Cleaner", R.drawable.ic_cleaning_services, Screen.Cleaner), current, goTo)
-            Item(Shortcut("Duplicate files", R.drawable.ic_content_copy, Screen.Duplicates), current, goTo)
+            Item(Shortcut("Duplicates", R.drawable.ic_content_copy, Screen.Duplicates), current, goTo)
             Item(Shortcut("Recycle bin", R.drawable.ic_delete, Screen.Bin), current, goTo)
+        }
+        MenuGroup("Privacy") {
+            Item(Shortcut("Vault", R.drawable.ic_lock, Screen.Vault), current, goTo)
+            MenuItem(if (appLock) "Turn off app lock" else "Turn on app lock", R.drawable.ic_lock, false, onToggleLock)
             MenuItem(
                 if (showHidden) "Don't show hidden files" else "Show hidden files",
                 if (showHidden) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
@@ -270,35 +277,29 @@ fun SideMenu(
                 onToggleHidden,
             )
         }
-        MenuGroup("Privacy") {
-            Item(Shortcut("Private vault", R.drawable.ic_lock, Screen.Vault), current, goTo)
-            MenuItem(if (appLock) "Turn off app lock" else "Turn on app lock", R.drawable.ic_lock, false, onToggleLock)
-        }
-        MenuGroup("About") {
-            MenuItem("Check for updates", R.drawable.ic_refresh, false, onCheckForUpdate)
-            Text(
-                "Version $version",
-                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onCheckForUpdate).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Symbol(R.drawable.ic_refresh, null, colors.onSurfaceVariant)
+            Column {
+                Text("Check for updates", style = MaterialTheme.typography.bodyLarge)
+                Text("Version $version", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
         }
     }
 }
 
 @Composable
 private fun MenuGroup(label: String, content: @Composable ColumnScope.() -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    var open by rememberSaveable(label) { mutableStateOf(true) }
-    Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Collapse" else "Expand") { open = !open }.padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
-        Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp).rotate(if (open) -90f else 90f), colors.onSurfaceVariant)
-    }
-    if (open) Column(content = content)
-    HorizontalDivider(color = colors.outlineVariant)
+    Text(
+        label,
+        Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
+    Column(content = content)
 }
 
 @Composable

@@ -6,4 +6,5 @@
     <cache-path name="shared" path="shared/" />
     <cache-path name="extracted" path="extracted/" />
     <cache-path name="update" path="update/" />
+    <cache-path name="apps" path="apps/" />
 </paths>

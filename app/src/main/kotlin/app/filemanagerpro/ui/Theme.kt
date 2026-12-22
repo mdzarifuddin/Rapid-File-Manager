@@ -62,12 +62,12 @@ private fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) 
 private val Type = Typography(
     headlineSmall = style(22, 28, FontWeight.Medium),
     titleLarge = style(19, 24, FontWeight.Medium),
-    titleMedium = style(16, 22, FontWeight.Bold),
+    titleMedium = style(16, 22, FontWeight.Medium),
     titleSmall = style(14, 20, FontWeight.Medium),
     bodyLarge = style(16, 22),
     bodyMedium = style(14, 20),
     bodySmall = style(13, 18),
-    labelLarge = style(14, 20, FontWeight.Bold),
+    labelLarge = style(14, 20, FontWeight.Medium),
     labelMedium = style(12, 16, FontWeight.Medium),
     labelSmall = style(11, 14, FontWeight.Medium),
 )

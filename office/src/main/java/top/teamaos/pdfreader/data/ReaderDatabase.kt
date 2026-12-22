@@ -480,7 +480,12 @@ class ReaderDatabase private constructor(context: Context) :
      * beyond the most recent few dozen, then history rows past the cap, keeping anything favourited,
      * bookmarked or drawn on, then hands the freed pages back to the filesystem.
      */
+    @Volatile private var pruned = false
+
     suspend fun prune() = io(Unit) {
+        // Once per run is plenty, and it then never sits between a document and its first page.
+        if (pruned) return@io
+        pruned = true
         val db = writableDatabase
         db.beginTransaction()
         try {

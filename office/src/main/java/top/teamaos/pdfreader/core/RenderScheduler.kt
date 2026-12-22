@@ -41,7 +41,7 @@ class RenderScheduler(threadName: String) {
 
     private val worker = Thread({ loop() }, threadName).apply {
         // Below default: a stuttering UI thread is worse than a slightly later page.
-        priority = Thread.NORM_PRIORITY - 2
+        priority = Thread.NORM_PRIORITY
         isDaemon = true
         start()
     }

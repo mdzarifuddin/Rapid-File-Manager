@@ -48,7 +48,8 @@
         <activity
             android:name=".PlayerActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden"
-            android:exported="false" />
+            android:exported="false"
+            android:supportsPictureInPicture="true" />
         <activity
             android:name=".EditActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden"
