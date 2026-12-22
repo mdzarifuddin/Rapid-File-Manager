@@ -113,7 +113,13 @@ class Vault(
         checkPin(newPin)
         val key = open(RECOVERY, normal(recovery), false) ?: return false
         master = key
-        changePin(newPin)
+        try {
+            changePin(newPin)
+        } catch (e: IOException) {
+            // Without the new PIN saved, the vault must not stay open as if recovery had worked.
+            master = null
+            throw e
+        }
         return true
     }
 

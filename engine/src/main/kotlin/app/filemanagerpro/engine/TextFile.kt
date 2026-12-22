@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
+import java.nio.file.Paths
 import java.util.UUID
 
 /** Text read for editing, with what is needed to write it back the way it was stored. */
@@ -22,6 +23,8 @@ class TextFile(private val journal: TempJournal, private val io: DeviceIo = Devi
     @Throws(IOException::class)
     fun load(path: Path): LoadedText {
         val entry = Listing.entry(path) ?: throw IOException("This file can't be read")
+        // Saving swaps in a new file, which would replace the link instead of changing what it points to.
+        if (Files.isSymbolicLink(path)) throw IOException("This is a link to another file. Open that file to edit it")
         if (entry.size > MAX_BYTES) throw IOException("This file is too large to edit here")
         val bytes = Files.readAllBytes(path)
         val (charset, mark) = MARKS.firstOrNull { (_, m) -> bytes.size >= m.size && m.indices.all { bytes[it] == m[it] } }
@@ -41,7 +44,7 @@ class TextFile(private val journal: TempJournal, private val io: DeviceIo = Devi
     /** Writes a complete new file first and then swaps it in, so a crash or full storage can't leave half a file. */
     @Throws(IOException::class)
     fun save(loaded: LoadedText, text: String, asCopy: Boolean = false): LoadedText {
-        val path = java.nio.file.Paths.get(loaded.source.path)
+        val path = Paths.get(loaded.source.path)
         if (!asCopy && Listing.entry(path) != loaded.source) throw ChangedMeanwhileException()
         val target = if (asCopy || Files.exists(path, NOFOLLOW_LINKS).not()) Names.free(path.parent, path.fileName.toString(), false) else path
         val bytes = loaded.mark + (if (loaded.windowsLines) text.replace("\n", "\r\n") else text).toByteArray(loaded.charset)

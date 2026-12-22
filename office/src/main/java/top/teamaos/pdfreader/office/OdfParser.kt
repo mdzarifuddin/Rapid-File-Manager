@@ -684,8 +684,9 @@ object OdfParser {
                             // something in it follows, and never does if none does.
                             nextRow += rowRepeat
                         } else {
-                            repeat(rowRepeat) {
-                                if (builder.full || nextRow >= limits.maxRows) return@repeat
+                            // A row may claim to repeat two billion times; only the rows that fit are made.
+                            repeat(minOf(rowRepeat.toLong(), limits.maxRows - nextRow).coerceAtLeast(0).toInt()) {
+                                if (builder.full) return@repeat
                                 for ((index, text, numeric) in row) {
                                     val auto = GridData.looksNumeric(text, 0, text.length)
                                     val style = when {

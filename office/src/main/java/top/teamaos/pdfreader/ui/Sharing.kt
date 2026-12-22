@@ -51,7 +51,7 @@ object Sharing {
         }
     }
 
-    private fun shareableUri(context: Context, uri: Uri): Uri? = when (uri.scheme) {
+    fun shareableUri(context: Context, uri: Uri): Uri? = when (uri.scheme) {
         "content" -> uri
         null, "file" -> uri.path?.let { path ->
             runCatching {
@@ -61,7 +61,7 @@ object Sharing {
         else -> null
     }
 
-    private fun mimeTypeOf(context: Context, uri: Uri, displayName: String?): String {
+    fun mimeTypeOf(context: Context, uri: Uri, displayName: String?): String {
         context.contentResolver.getType(uri)?.let { return it }
         val extension = (displayName ?: uri.lastPathSegment.orEmpty())
             .substringAfterLast('.', "")

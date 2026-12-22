@@ -81,9 +81,11 @@ class Duplicates(private val bin: RecycleBin) {
         for (g in groups) {
             val (out, stay) = g.files.partition { it.path in ticked }
             if (out.isEmpty()) continue
-            val safe = stay.any { Listing.entry(Paths.get(it.path)) == it }
+            val stayed = stay.filter { Listing.entry(Paths.get(it.path)) == it }.map { Paths.get(it.path) }
             for (f in out) {
-                if (!safe) kept.add(Failure(f.path, "Kept: no other copy is left"))
+                // The same file can be reached twice, through a link or two overlapping folders. It is not its own copy.
+                val other = stayed.any { s -> runCatching { !Files.isSameFile(s, Paths.get(f.path)) }.getOrDefault(false) }
+                if (!other) kept.add(Failure(f.path, "Kept: no other copy is left"))
                 else if (Listing.entry(Paths.get(f.path)) != f) kept.add(Failure(f.path, "Kept: it changed since the scan"))
                 else go.add(Paths.get(f.path))
             }

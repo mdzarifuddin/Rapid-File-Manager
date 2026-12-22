@@ -2193,9 +2193,6 @@ class ReaderActivity : AppCompatActivity() {
         private const val PAGE_CHIP_MS = 900L
         private const val ZOOM_SLIDER_MS = 2600L
 
-        /** An accidental long-press should not leave the reader stuck in editing mode. */
-
-
         /** A search matching tens of thousands of times is not useful; stop collecting past this. */
         private const val MAX_SEARCH_HITS = 2000
         private val SUPPORTED_MIME_TYPES = arrayOf("application/pdf")

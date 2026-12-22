@@ -1,8 +1,7 @@
 // A very small bridge to the parts of pdfium that io.legere:pdfiumandroid does not expose.
 //
-// That library wraps rendering and reading thoroughly, but has no setter for page rotation — only
-// FPDFPage_GetRotation. Rotating a page and saving it back is the one editing feature this reader
-// needs, so the handful of missing entry points are reached directly here.
+// That library wraps rendering and reading, but not page editing: rotation, cropping, drawing,
+// splitting, page extraction and link targets are reached directly here.
 //
 // The symbols are resolved with dlsym rather than linked against, deliberately: libpdfium.so is
 // already loaded into the process by pdfiumandroid before any of this runs, so there is nothing to
@@ -699,20 +698,6 @@ Java_top_teamaos_pdfreader_core_PdfNative_nativeSetCropBox(
 }
 
 /**
- * Build a new PDF from a subset of an existing one and write it to a path.
- *
- * The source is opened here from [sourcePath] rather than reusing the handle the Kotlin wrapper
- * holds. That handle is not a bare FPDF_DOCUMENT — the wrapper keeps its own struct behind it — and
- * passing it to FPDF_ImportPages walked off into pdfium and aborted the process. Opening the file
- * again costs a memory map and an xref parse, which is nothing next to the certainty of owning a
- * pointer we created ourselves.
- *
- * [sourcePath] may be a plain path or `/proc/self/fd/N` for a descriptor, which is how documents
- * that arrived through a content provider are reached without copying them.
- *
- * `ranges` is pdfium's own page-range syntax, one-based, e.g. "1,4,7-9".
- */
-/**
  * Build a new PDF from a subset of an open document and write it out.
  *
  * Shared by both entry points below; [sourceDocument] is already loaded and is closed by the
@@ -787,6 +772,11 @@ Java_top_teamaos_pdfreader_core_PdfNative_nativeExtractPagesFd(
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
+/**
+ * Extract pages from a document opened from a path, opened again here rather than through the
+ * wrapper's handle: that handle is the wrapper's own struct, not a bare FPDF_DOCUMENT.
+ * `ranges` is pdfium's page-range syntax, one-based, e.g. "1,4,7-9".
+ */
 JNIEXPORT jboolean JNICALL
 Java_top_teamaos_pdfreader_core_PdfNative_nativeExtractPages(
         JNIEnv *env, jobject, jstring sourcePath, jstring passwordText, jstring rangesText,

@@ -179,7 +179,8 @@ class EditActivity : ComponentActivity() {
                             vm.loaded == null -> SlowLoading()
                             else -> {
                                 val ink = MaterialTheme.colorScheme.onBackground.toArgb()
-                                AndroidView({ editor(it, ink) }, Modifier.fillMaxSize())
+                                // The theme can change while the screen stays open.
+                                AndroidView({ editor(it, ink) }, Modifier.fillMaxSize(), update = { it.setTextColor(ink) })
                             }
                         }
                     }

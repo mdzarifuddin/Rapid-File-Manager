@@ -113,10 +113,14 @@ class Guard(private val app: App) : Application.ActivityLifecycleCallbacks {
     /** Screens that were opened while the vault was open, and so may show one of its files. */
     private val vaultScreens = LinkedHashSet<Activity>()
 
+    /** Runs once the last of them is destroyed, so their documents are no longer on screen. */
+    private var afterVaultScreens: (() -> Unit)? = null
+
     fun closeVaultScreens(then: () -> Unit) {
+        if (vaultScreens.isEmpty()) return then()
+        val earlier = afterVaultScreens
+        afterVaultScreens = { earlier?.invoke(); then() }
         vaultScreens.toList().forEach(Activity::finish)
-        // They need a moment to go away before their documents can be closed.
-        Handler(Looper.getMainLooper()).postDelayed(then, 600)
     }
 
     fun unlocked() {
@@ -155,7 +159,8 @@ class Guard(private val app: App) : Application.ActivityLifecycleCallbacks {
     override fun onActivityPaused(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
     override fun onActivityDestroyed(activity: Activity) {
-        vaultScreens.remove(activity)
+        if (!vaultScreens.remove(activity) || vaultScreens.isNotEmpty()) return
+        afterVaultScreens?.also { afterVaultScreens = null }?.invoke()
     }
 
     private companion object {
@@ -171,7 +176,7 @@ class LockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(0))
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.auto(0, 0))
         setContent {
             BackHandler(!isConfirming) { moveTaskToBack(true) }
             AppTheme {

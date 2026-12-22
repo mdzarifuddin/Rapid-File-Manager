@@ -43,6 +43,7 @@ class App : Application(), SingletonImageLoader.Factory {
     /** Decrypted files that are being looked at. Emptied when the vault locks and when the app starts. */
     val vaultPreviews by lazy { File(cacheDir, "vault") }
     val guard by lazy { Guard(this) }
+    val updater by lazy { Updater(this) }
     val junk = Junk()
     val operations by lazy { Operations(this) {
             journal.cleanUp()
@@ -51,6 +52,8 @@ class App : Application(), SingletonImageLoader.Factory {
             val yesterday = System.currentTimeMillis() - 24L * 60 * 60 * 1000
             previews.listFiles { f -> f.lastModified() < yesterday }?.forEach { it.deleteRecursively() }
             Office.clearLeftovers(this, yesterday)
+            // A downloaded update is either installed by now or was given up.
+            updater.cleanUp()
         } }
 
     override fun onCreate() {

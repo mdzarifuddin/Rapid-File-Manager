@@ -704,17 +704,14 @@ class OfficeActivity : AppCompatActivity() {
             .show()
     }
 
-    /**
-     * Hand the file to a full Office app.
-     *
-     * This reader shows a document; it does not edit one. Offering the way out is more honest than
-     * pretending the feature is missing, and it is the one thing a reader wants when they find a
-     * file they need to change.
-     */
+    /** This reader can't edit, so the way out to a full Office app is offered instead. */
     private fun openWithAnotherApp() {
-        val target = uri ?: return
+        val target = uri?.let { Sharing.shareableUri(this, it) } ?: run {
+            Toast.makeText(this, R.string.share_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(target, contentResolver.getType(target) ?: "*/*")
+            setDataAndType(target, Sharing.mimeTypeOf(this@OfficeActivity, target, uri?.lastPathSegment))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         runCatching {

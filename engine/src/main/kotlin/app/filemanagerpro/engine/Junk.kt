@@ -2,6 +2,7 @@ package app.filemanagerpro.engine
 
 import java.io.IOException
 import java.nio.file.DirectoryIteratorException
+import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
@@ -49,7 +50,7 @@ class Junk(private val now: () -> Long = System::currentTimeMillis) {
                     if (visit(p, depth + 1) && isOld(entry)) emptyHere.add(entry) else allEmpty = false
                 } else {
                     allEmpty = false
-                    if (entry.extension == "apk") installers.add(entry) else if (isTemporary(entry)) temporary.add(entry)
+                    if (entry.extension == "apk") { if (isOld(entry)) installers.add(entry) } else if (isTemporary(entry)) temporary.add(entry)
                 }
             }
             // Report the topmost empty folder only. Top-level folders such as Music stay even when empty.
@@ -81,7 +82,7 @@ class Junk(private val now: () -> Long = System::currentTimeMillis) {
             try {
                 removeIfEmpty(f)
                 done++
-            } catch (_: java.nio.file.DirectoryNotEmptyException) {
+            } catch (_: DirectoryNotEmptyException) {
                 failures.add(Failure(f.toString(), "The folder is no longer empty"))
             } catch (e: IOException) {
                 failures.add(Failure(f.toString(), FileOps.describe(e)))
@@ -92,7 +93,7 @@ class Junk(private val now: () -> Long = System::currentTimeMillis) {
 
     private fun removeIfEmpty(dir: Path) {
         val children = Files.newDirectoryStream(dir).use { it.toList() }
-        if (children.any { !Files.isDirectory(it, NOFOLLOW_LINKS) }) throw java.nio.file.DirectoryNotEmptyException(dir.toString())
+        if (children.any { !Files.isDirectory(it, NOFOLLOW_LINKS) }) throw DirectoryNotEmptyException(dir.toString())
         children.forEach(::removeIfEmpty)
         Files.delete(dir)
     }

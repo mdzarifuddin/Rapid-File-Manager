@@ -143,10 +143,12 @@ class PlayerActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             val files = withContext(Dispatchers.IO) { together(path) }
-            val index = (state?.getInt(INDEX) ?: files.indexOf(path)).coerceIn(files.indices)
-            player.setMediaItems(files.map(::item), index, state?.getLong(POSITION) ?: 0)
+            // Bundle.getInt answers 0 for a missing key, so only a bundle that was really saved counts.
+            val saved = state?.takeIf { it.containsKey(INDEX) }
+            val index = (saved?.getInt(INDEX) ?: files.indexOf(path)).coerceIn(files.indices)
+            player.setMediaItems(files.map(::item), index, saved?.getLong(POSITION) ?: 0)
             player.prepare()
-            player.playWhenReady = state?.getBoolean(PLAYING) ?: true
+            player.playWhenReady = saved?.getBoolean(PLAYING) ?: true
         }
     }
 

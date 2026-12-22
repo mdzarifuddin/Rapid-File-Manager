@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Environment
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -11,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.filemanagerpro.engine.ArchiveNames
 import app.filemanagerpro.engine.BatchRename
@@ -30,7 +32,9 @@ import app.filemanagerpro.engine.Vault
 import app.filemanagerpro.engine.VaultItem
 import app.filemanagerpro.engine.VaultLockedException
 import app.filemanagerpro.engine.ZipContents
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job as CoroutineJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -40,6 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.io.UncheckedIOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -87,7 +92,7 @@ data class Clipboard(val paths: List<String>, val move: Boolean)
 
 class Message(val text: String, val undo: (() -> Unit)? = null)
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+class MainViewModel(application: Application, private val saved: SavedStateHandle) : AndroidViewModel(application) {
     private val app = application as App
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -156,7 +161,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var vaultBusy by mutableStateOf(false)
         private set
     var vaultProblem by mutableStateOf<String?>(null)
-    var newRecoveryKey by mutableStateOf<String?>(null)
+    /** Shown only once, so it must survive Android closing the app while the user writes it down elsewhere. */
+    var newRecoveryKey by mutableStateOf(saved.get<String>(RECOVERY_KEY))
         private set
 
     /** Files waiting for the vault to be unlocked. */
@@ -178,7 +184,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val messages = Channel<Message>(Channel.BUFFERED)
     val operation = app.operations.running
 
-    private var loading: kotlinx.coroutines.Job? = null
+    private var loading: CoroutineJob? = null
     private var loadingFor: Screen? = null
 
     // Navigation
@@ -621,30 +627,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun createVault(pin: String) = vaultStep {
         val key = app.vault.create(pin)
-        viewModelScope.launch { newRecoveryKey = key }
+        viewModelScope.launch {
+            saved[RECOVERY_KEY] = key
+            newRecoveryKey = key
+        }
         null
     }
 
     fun recoveryKeyNoted() {
+        saved.remove<String>(RECOVERY_KEY)
         newRecoveryKey = null
     }
 
+    /**
+     * Time left after too many wrong PINs. Counted on the clock since the phone started, so moving the
+     * phone's date forward doesn't end it. After a restart that clock starts again, and the date is used.
+     */
+    private fun pinWait(): Long =
+        if (prefs.getInt("vaultWaitBoot", -1) == bootCount()) prefs.getLong("vaultWaitUntil", 0) - SystemClock.elapsedRealtime()
+        else prefs.getLong("vaultWait", 0) - System.currentTimeMillis()
+
+    private fun bootCount() = Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, 0)
+
     fun unlockVault(pin: String, onWrong: () -> Unit) {
-        val wait = prefs.getLong("vaultWait", 0) - System.currentTimeMillis()
+        val wait = pinWait()
         if (wait > 0) {
             vaultProblem = "Too many wrong PINs. Try again in ${if (wait > 60_000) "${wait / 60_000 + 1} minutes" else "${wait / 1000 + 1} seconds"}"
             return
         }
         vaultStep {
             if (app.vault.unlock(pin)) {
-                prefs.edit { remove("vaultTries").remove("vaultWait") }
+                prefs.edit { remove("vaultTries").remove("vaultWait").remove("vaultWaitUntil").remove("vaultWaitBoot") }
                 null
             } else {
                 viewModelScope.launch { onWrong() }
                 val tries = prefs.getInt("vaultTries", 0) + 1
                 // Five free tries, then 30 seconds, doubling up to an hour.
                 val pause = if (tries < FREE_TRIES) 0L else (30_000L shl (tries - FREE_TRIES).coerceAtMost(7)).coerceAtMost(3_600_000L)
-                prefs.edit(commit = true) { putInt("vaultTries", tries).putLong("vaultWait", System.currentTimeMillis() + pause) }
+                prefs.edit(commit = true) {
+                    putInt("vaultTries", tries)
+                    putLong("vaultWait", System.currentTimeMillis() + pause)
+                    putLong("vaultWaitUntil", SystemClock.elapsedRealtime() + pause)
+                    putInt("vaultWaitBoot", bootCount())
+                }
                 "Wrong PIN"
             }
         }
@@ -653,15 +678,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun recoverVault(key: String, pin: String) = vaultStep {
         if (!app.vault.recover(key, pin)) "This recovery key isn't right"
         else {
-            prefs.edit { remove("vaultTries").remove("vaultWait") }
+            prefs.edit { remove("vaultTries").remove("vaultWait").remove("vaultWaitUntil").remove("vaultWaitBoot") }
             null
         }
     }
 
-    fun changeVaultPin(pin: String) = vaultStep {
-        app.vault.changePin(pin)
-        say("The PIN was changed")
-        null
+    /** The PIN dialog is already closed by now, so the outcome is told in a message. */
+    fun changeVaultPin(pin: String) {
+        if (vaultBusy) return say("The PIN was not changed. Try again in a moment")
+        vaultStep {
+            try {
+                app.vault.changePin(pin)
+                say("The PIN was changed")
+            } catch (e: IOException) {
+                say("The PIN was not changed. ${FileOps.describe(e)}")
+            }
+            null
+        }
     }
 
     fun lockVault() {
@@ -698,6 +731,63 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 result.outputs.firstOrNull()?.let { Listing.entry(Paths.get(it)) }?.let { toOpen.trySend(it) }
             }
         }
+    }
+
+    // Updates
+
+    var update by mutableStateOf<Update?>(null)
+        private set
+    /** 0 to 1 while the new version downloads. */
+    var updateProgress by mutableStateOf<Float?>(null)
+        private set
+    private var updateJob: CoroutineJob? = null
+
+    /** On start this stays quiet; asked from the menu, it always answers. */
+    fun checkForUpdate(byUser: Boolean) {
+        val updater = app.updater
+        if (!byUser && !updater.isCheckDue()) return
+        if (byUser && !updater.isAvailable) return say("This test version can't update itself")
+        viewModelScope.launch {
+            try {
+                val found = withContext(Dispatchers.IO) { updater.check() }
+                if (found != null) update = found
+                else if (byUser) say("You have the newest version, ${updater.currentVersion}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (byUser) say("Couldn't check for a new version. ${e.message ?: "Check the internet connection"}")
+            }
+        }
+    }
+
+    fun postponeUpdate() {
+        app.updater.snooze()
+        update = null
+    }
+
+    fun downloadUpdate() {
+        val wanted = update ?: return
+        if (updateJob?.isActive == true) return
+        updateProgress = 0f
+        updateJob = viewModelScope.launch {
+            try {
+                val apk = withContext(Dispatchers.IO) { app.updater.download(wanted) { updateProgress = it } }
+                update = null
+                app.updater.install(apk)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update = null
+                say("The update didn't download. ${e.message ?: "Check the internet connection"}")
+            } finally {
+                updateProgress = null
+            }
+        }
+    }
+
+    fun cancelUpdate() {
+        updateJob?.cancel()
+        update = null
     }
 
     fun say(text: String) {
@@ -769,7 +859,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 Files.walk(Paths.get(e.path)).use { walk ->
                     for (p in walk) Listing.entry(p)?.takeIf { !it.isDirectory }?.let { size += it.size; count++ }
                 }
-            } catch (_: java.io.UncheckedIOException) {
+            } catch (_: UncheckedIOException) {
                 // Part of the folder isn't readable. Show what could be counted.
             } catch (_: IOException) {
             }
@@ -785,6 +875,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val MAX_RESULTS = 5000
         private const val MAX_SAVED_TABS = 8
         private const val FREE_TRIES = 5
+        private const val RECOVERY_KEY = "recoveryKey"
         private val downloadsPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path
 
         fun items(n: Int) = if (n == 1) "1 item" else "$n items"

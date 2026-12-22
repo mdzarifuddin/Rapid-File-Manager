@@ -49,13 +49,14 @@ import app.filemanagerpro.Content
 import app.filemanagerpro.Drive
 import app.filemanagerpro.EditActivity
 import app.filemanagerpro.MainViewModel
-import app.filemanagerpro.engine.ArchiveNames
 import app.filemanagerpro.R
 import app.filemanagerpro.RunningOp
 import app.filemanagerpro.Screen
+import app.filemanagerpro.engine.ArchiveNames
 import app.filemanagerpro.engine.FileEntry
 import app.filemanagerpro.engine.SortKey
 import app.filemanagerpro.engine.SortOrder
+import app.filemanagerpro.internalRoot
 import kotlinx.coroutines.delay
 
 @Composable
@@ -93,7 +94,7 @@ fun BrowserScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEntr
                 } else {
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = bottom) {
                         items(content.items, key = { it.path }, contentType = { it.isDirectory }) { entry ->
-                            val detail = if (screen is Screen.Search) entry.path.substringBeforeLast('/').removePrefix("/storage/emulated/0/") else fileDetail(entry)
+                            val detail = if (screen is Screen.Search) entry.path.substringBeforeLast('/').removePrefix("$internalRoot/") else fileDetail(entry)
                             FileRow(entry, detail, vm.selected.containsKey(entry.path), { click(entry) }, { vm.toggle(entry) })
                         }
                     }

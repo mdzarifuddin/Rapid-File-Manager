@@ -4,17 +4,14 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
-import app.filemanagerpro.engine.Kind
-import androidx.lifecycle.lifecycleScope
-import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -61,55 +58,61 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import app.filemanagerpro.engine.ArchiveNames
 import app.filemanagerpro.engine.BinItem
 import app.filemanagerpro.engine.FileEntry
+import app.filemanagerpro.engine.Kind
 import app.filemanagerpro.ui.AnalyzerScreen
 import app.filemanagerpro.ui.AppLogo
 import app.filemanagerpro.ui.AppTheme
 import app.filemanagerpro.ui.AppsScreen
 import app.filemanagerpro.ui.BookmarksScreen
+import app.filemanagerpro.ui.BrowserScreen
+import app.filemanagerpro.ui.ChangePinDialog
 import app.filemanagerpro.ui.CleanerScreen
 import app.filemanagerpro.ui.CompressDialog
-import app.filemanagerpro.ui.ExtractDialog
-import app.filemanagerpro.ui.PasswordDialog
-import app.filemanagerpro.ui.ZipScreen
-import top.teamaos.pdfreader.Office
-import app.filemanagerpro.ui.BrowserScreen
 import app.filemanagerpro.ui.ConfirmDeleteDialog
 import app.filemanagerpro.ui.ConflictDialog
 import app.filemanagerpro.ui.DetailsDialog
+import app.filemanagerpro.ui.DuplicatesScreen
+import app.filemanagerpro.ui.ExtractDialog
 import app.filemanagerpro.ui.FailuresDialog
 import app.filemanagerpro.ui.FileItem
 import app.filemanagerpro.ui.Files
-import app.filemanagerpro.ui.LocalShowHidden
-import app.filemanagerpro.ui.ViewButton
-import app.filemanagerpro.ui.wide
 import app.filemanagerpro.ui.FolderMenu
 import app.filemanagerpro.ui.Frame
 import app.filemanagerpro.ui.HomeScreen
+import app.filemanagerpro.ui.LocalShowHidden
 import app.filemanagerpro.ui.NameDialog
+import app.filemanagerpro.ui.NextTabHint
 import app.filemanagerpro.ui.Notice
 import app.filemanagerpro.ui.OperationBar
+import app.filemanagerpro.ui.PasswordDialog
 import app.filemanagerpro.ui.PasteBar
+import app.filemanagerpro.ui.PictureViewer
+import app.filemanagerpro.ui.RenameManyDialog
 import app.filemanagerpro.ui.SearchField
 import app.filemanagerpro.ui.SelectionBar
 import app.filemanagerpro.ui.SideMenu
 import app.filemanagerpro.ui.SlowLoading
 import app.filemanagerpro.ui.SymbolButton
 import app.filemanagerpro.ui.TabStrip
+import app.filemanagerpro.ui.UpdateDialog
+import app.filemanagerpro.ui.VaultScreen
+import app.filemanagerpro.ui.ViewButton
+import app.filemanagerpro.ui.ZipScreen
 import app.filemanagerpro.ui.bytes
 import app.filemanagerpro.ui.day
-import app.filemanagerpro.ui.ChangePinDialog
-import app.filemanagerpro.ui.DuplicatesScreen
-import app.filemanagerpro.ui.NextTabHint
-import app.filemanagerpro.ui.RenameManyDialog
-import app.filemanagerpro.ui.VaultScreen
 import app.filemanagerpro.ui.rememberTabSlide
 import app.filemanagerpro.ui.slidesWith
+import app.filemanagerpro.ui.wide
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.File
+import kotlinx.coroutines.withContext
+import top.teamaos.pdfreader.Office
 
 private sealed interface Dialog {
     data object NewFolder : Dialog
@@ -133,6 +136,8 @@ class MainActivity : ComponentActivity() {
         val guard = (application as App).guard
         guard.isOn = !guard.isOn
         appLock = guard.isOn
+        // Screenshots work again right away, not only after the screen is next made.
+        if (!appLock) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         vm.say(if (appLock) "App lock is on" else "App lock is off")
     }
 
@@ -141,11 +146,15 @@ class MainActivity : ComponentActivity() {
         else vm.say("Set a screen lock in your phone's settings first")
     }
 
+    /** A picture from the vault, shown here instead of in the gallery. */
+    private var picture by mutableStateOf<File?>(null)
+
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         appLock = (application as App).guard.isOn
+        if (savedInstanceState == null) vm.checkForUpdate(byUser = false)
         // White status bar icons: the bar behind them is always dark.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
@@ -224,7 +233,11 @@ class MainActivity : ComponentActivity() {
             // Sideways swipes switch tabs; the menu opens with its button.
             gesturesEnabled = drawer.isOpen,
             drawerContent = {
-                SideMenu(vm.home, screen, vm.showHidden, { scope.launch { drawer.close() }; vm.toggleHidden() }, appLock, { scope.launch { drawer.close() }; toggleAppLock() }) {
+                SideMenu(
+                    vm.home, screen, vm.showHidden, { scope.launch { drawer.close() }; vm.toggleHidden() },
+                    appLock, { scope.launch { drawer.close() }; toggleAppLock() },
+                    (application as App).updater.currentVersion, { scope.launch { drawer.close() }; vm.checkForUpdate(byUser = true) },
+                ) {
                     scope.launch { drawer.close() }
                     vm.goTo(it)
                 }
@@ -327,6 +340,9 @@ class MainActivity : ComponentActivity() {
         }
 
         Dialogs(dialog) { dialog = it }
+        vm.update?.let { UpdateDialog(it, vm.updateProgress, vm::downloadUpdate, vm::postponeUpdate, vm::cancelUpdate) }
+        picture?.let { PictureViewer(it) { picture = null } }
+        LaunchedEffect(vm.vaultOpen) { if (!vm.vaultOpen) picture = null }
         op?.question?.let { ConflictDialog(it) }
         if (vm.failures.isNotEmpty()) FailuresDialog(vm.failures) { vm.failures = emptyList() }
     }
@@ -440,11 +456,25 @@ class MainActivity : ComponentActivity() {
 
     /** Documents, archives, videos and music open inside the app, pictures in the gallery, the rest in the app Android picks. */
     private fun openFile(entry: FileEntry) = when {
+        isFromVault(entry) -> openFromVault(entry)
         ArchiveNames.isArchive(entry.name) -> vm.open(Screen.Zip(entry.path))
         Kind.of(entry.extension) == Kind.IMAGE -> openInGallery(entry)
         PlayerActivity.canPlay(Kind.of(entry.extension)) -> PlayerActivity.open(this, entry.path)
         Office.canOpen(entry.name) -> Office.open(this, File(entry.path))
         else -> openElsewhere(entry, choose = false)
+    }
+
+    private fun isFromVault(entry: FileEntry) = entry.path.startsWith((application as App).vaultPreviews.path + "/")
+
+    /** Another app could keep its own copy of a decrypted file, so vault files open only inside this app. */
+    private fun openFromVault(entry: FileEntry) {
+        val kind = Kind.of(entry.extension)
+        when {
+            kind == Kind.IMAGE -> picture = File(entry.path)
+            PlayerActivity.canPlay(kind) -> PlayerActivity.open(this, entry.path)
+            Office.canOpen(entry.name) -> Office.open(this, File(entry.path))
+            else -> vm.say("This file can only be opened by another app. Take it out of the vault first")
+        }
     }
 
     private fun openInGallery(entry: FileEntry) {

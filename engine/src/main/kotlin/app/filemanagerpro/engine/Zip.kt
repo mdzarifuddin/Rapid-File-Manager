@@ -66,6 +66,7 @@ class Zip(private val journal: TempJournal, private val io: DeviceIo = DeviceIo(
                 val total = headers.sumOf { it.size }
                 if (total > io.usableSpace(dir)) throw NoSpaceException()
                 val base = newFolder?.let { name ->
+                    Names.problem(name)?.let { throw IOException(it) }
                     val wanted = dir.resolve(name)
                     (if (Files.exists(wanted, NOFOLLOW_LINKS)) Names.free(dir, name, true) else wanted).also { makeFolders(it, created) }
                 } ?: dir
@@ -144,6 +145,8 @@ class Zip(private val journal: TempJournal, private val io: DeviceIo = DeviceIo(
                         output.write(buffer, 0, n)
                         onBytes(n)
                     }
+                    // Replacing a file: the old one is gone after the rename, so the new one must be complete on the drive.
+                    if (replace && Files.exists(target, NOFOLLOW_LINKS)) output.fd.sync()
                 }
             }
         } catch (e: IOException) {

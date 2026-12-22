@@ -18,6 +18,9 @@ import app.filemanagerpro.engine.FileEntry
 import java.io.File
 import java.io.IOException
 
+/** The phone's own storage. "/storage/emulated/0" only for the main user, not in a work profile. */
+val internalRoot: String = Environment.getExternalStorageDirectory().path
+
 data class Drive(
     val path: String,
     val name: String,

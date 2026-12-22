@@ -1,13 +1,14 @@
 # File Manager Pro
 
-An Android file manager with the everyday features and look of ES File Explorer Premium.
-Icons and logo are drawn for this app; none of ES's own files are used.
+An Android file manager with tabs, a private vault, archives, a cleaner and built-in readers for PDF and Office files.
+All icons and the logo were drawn for this app.
 
-- Version 0.2.0, Android 11 and newer (made for Android 13)
+- Version 0.3.0, Android 11 and newer (made for Android 13)
 - Native Kotlin and Jetpack Compose, APK about 17 MB, mostly the PDF engine, document fonts, archive reader and player
-- No ads, no internet permission, no tracking
+- No ads, no tracking. The internet is used only to look for and download new versions
+- Download: the APK of each version is on the [Releases](https://github.com/mdzarifuddin/Rapid-File-Explorar/releases) page
 
-Last updated: 21 December 2026
+Last updated: 22 December 2026
 
 ## Done
 
@@ -45,18 +46,26 @@ Last updated: 21 December 2026
 
 - Duplicate files: finds copies by their contents, never by name. One copy of each always stays; the others go to the recycle bin
 
+**Updates**
+- The app looks for a new version on this project's GitHub releases at most every 6 hours, and on demand from the side menu (About, Check for updates)
+- It shows what changed, downloads the APK and checks that it is this app, newer, and signed with the same key. Android then asks once to install it. Files and settings stay
+- "Later" asks again the next day. Without internet nothing happens and nothing is shown
+- Versions before 0.3.0 can't update themselves: install 0.3.0 once by hand
+
 **Privacy**
 - Private vault: files are encrypted (AES-256) and leave the gallery and other apps. Hold files, More, Move to vault
   - Opens with its own PIN and locks a minute after you leave the app. After 5 wrong PINs you have to wait, longer each time
   - The original is deleted only after the encrypted copy has been read back and matches
   - **Write down the recovery key.** It is shown once. It is needed after a forgotten PIN, a reinstall or a new phone. Without PIN and key the files are lost for good
   - The files stay in the hidden folder `.fmp-vault` on the phone. Don't delete it with another app
+  - Files from the vault open only inside the app: pictures in their own viewer, videos and music in the player, documents in the readers. Other files have to be taken out first, because another app could keep a copy
+  - The wait after wrong PINs can't be skipped by changing the phone's date
 - App lock: asks for the phone's own fingerprint, face or screen lock after 30 seconds away. Turn it on in the side menu
 
 **Documents (the readers of Rapid Office Pro, built in)**
 - PDF, Word, Excel, PowerPoint, OpenDocument, CSV, e-books, web pages, text and code open inside the app
 - Same tools as Rapid Office Pro: search, zoom, night mode, slide show, PDF drawing and page editing
-- Its home screen and updater are left out, so the app still needs no internet permission
+- Its home screen and its own updater are left out
 - "Open with another app" is in the More menu
 - Office files can be read, not edited
 
@@ -70,7 +79,8 @@ Last updated: 21 December 2026
 **File safety and security**
 - Moving to another drive copies first, checks the copy, and only then removes the original
 - Leftovers from an interrupted copy are removed at the next start
-- No internet permission, app backup off, other apps get read access only to the files you open or share
+- App backup off, other apps get read access only to the files you open or share, never to the app's own storage
+- Release builds write nothing to the system log, so no file names end up there
 
 ## Not done yet
 
@@ -117,6 +127,7 @@ Last updated: 21 December 2026
 | Vault: add, open, wrong PIN, automatic lock, take out, recovery key after a reinstall, no traces of a PDF | Android 13 emulator | Pass |
 | App lock with the phone's PIN | Android 13 emulator | Pass; fingerprint and face not tested |
 | Battery use, USB drive | - | Not tested |
+| 0.3.0: updates, picture viewer for the vault, review fixes | PC: builds, 57 engine tests pass | Not yet tested on a phone or emulator |
 
 On the real phone (Xiaomi, Android 13) the app is installed and starts. Its features have not been tested there yet.
 
@@ -140,13 +151,23 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
 
 This APK is for phones (arm64). For the emulator, add `-Pemulator`.
 
+**Publishing a new version.** Raise `versionCode` and `versionName` in `app/build.gradle.kts`, commit, then:
+
+```bash
+scripts/release.sh "What changed, in a few lines"
+```
+
+It runs the tests, builds the signed APK, pushes and creates the GitHub release. Installed apps then offer the update.
+Needs the GitHub CLI (`winget install GitHub.cli`, then `gh auth login`). A release must be signed with the key in `signing/`, or phones refuse it.
+
 The APK is written to `%LOCALAPPDATA%\FileManagerPro-build\app\outputs\apk\release\app-release.apk`
 (outside OneDrive, which locks files during a build).
 
 | Folder | Contents |
 |---|---|
 | `engine/` | File work without any Android code, with its tests |
-| `office/` | Document readers copied from Rapid Office Pro v1.3 (the original project is unchanged) |
+| `office/` | Document readers from Rapid Office Pro v1.3, the author's own reader app (that project is unchanged) |
 | `app/` | The Android app: screens, tabs, background service |
+| `scripts/` | `release.sh`, which publishes a new version |
 | `design-review/` | Screenshots and the logo |
 | `signing/` | Private signing key (not in git) |

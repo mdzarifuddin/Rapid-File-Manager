@@ -246,8 +246,8 @@ class FileOps(private val journal: TempJournal, private val io: DeviceIo = Devic
                             bytesDone += n
                             report(src)
                         }
-                        // The original is about to be deleted, so make sure the copy is really on the drive.
-                        if (move) output.fd.sync()
+                        // Either the original or the file being replaced is about to go, so the copy must really be on the drive.
+                        if (move || replace) output.fd.sync()
                     }
                 }
                 if (Files.size(temp) != written) throw IOException("The copy is incomplete")
@@ -322,7 +322,7 @@ class FileOps(private val journal: TempJournal, private val io: DeviceIo = Devic
             isFull(e) -> "Not enough free space"
             e is NoSuchFileException -> "The file is no longer there"
             e is AccessDeniedException -> NO_ACCESS
-            e is AtomicMoveNotSupportedException -> "This place doesn't support the recycle bin"
+            e is AtomicMoveNotSupportedException -> "This can't be done between these two places"
             e is FileAlreadyExistsException -> "A file with this name already exists"
             else -> e.message ?: "The storage couldn't be read or written"
         }

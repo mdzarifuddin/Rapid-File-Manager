@@ -49,6 +49,7 @@ import app.filemanagerpro.MainViewModel
 import app.filemanagerpro.engine.DuplicateGroup
 import app.filemanagerpro.engine.Vault
 import app.filemanagerpro.engine.VaultItem
+import app.filemanagerpro.internalRoot
 
 /** Keeps this screen out of screenshots and the list of recent apps. */
 @Composable
@@ -294,7 +295,7 @@ fun DuplicatesScreen(vm: MainViewModel, padding: PaddingValues, openFile: (app.f
                     )
                 }
                 items(g.files, key = { it.path }) { f ->
-                    val place = f.path.substringBeforeLast('/').removePrefix("/storage/emulated/0").trimStart('/').ifEmpty { "Internal storage" }
+                    val place = f.path.substringBeforeLast('/').removePrefix(internalRoot).trimStart('/').ifEmpty { "Internal storage" }
                     FileItem(vm.gridView, f, place, place.substringAfterLast('/'), f.path in chosen, { tick(g, f.path) }, { openFile(f) })
                 }
             }

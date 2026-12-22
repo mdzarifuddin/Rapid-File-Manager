@@ -62,6 +62,7 @@ import app.filemanagerpro.MainViewModel
 import app.filemanagerpro.R
 import app.filemanagerpro.Screen
 import app.filemanagerpro.engine.FileEntry
+import app.filemanagerpro.internalRoot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -119,7 +120,7 @@ fun AnalyzerScreen(vm: MainViewModel, padding: PaddingValues, openFile: (FileEnt
             FileItem(
                 vm.gridView,
                 f,
-                "${context.bytes(f.size)}  ·  ${f.path.substringBeforeLast('/').removePrefix("/storage/emulated/0/")}",
+                "${context.bytes(f.size)}  ·  ${f.path.substringBeforeLast('/').removePrefix("$internalRoot/")}",
                 context.bytes(f.size),
                 vm.selected.containsKey(f.path),
                 { if (vm.selected.isNotEmpty()) vm.toggle(f) else openFile(f) },
@@ -192,7 +193,7 @@ private fun LazyGridScope.group(grid: Boolean, title: String, about: String, fil
     }
     items(files, key = { it.path }) { f ->
         val context = LocalContext.current
-        val place = f.path.substringBeforeLast('/').removePrefix("/storage/emulated/0").trimStart('/').ifEmpty { "Internal storage" }
+        val place = f.path.substringBeforeLast('/').removePrefix(internalRoot).trimStart('/').ifEmpty { "Internal storage" }
         val tick = { if (ticked.remove(f.path) == null) ticked[f.path] = f }
         if (grid) FileCell(f, f.path in ticked, tick, tick, if (f.isDirectory) place else context.bytes(f.size))
         else TickRow(f.name, if (f.isDirectory) place else "${context.bytes(f.size)}  ·  $place", f.path in ticked, false, tick)
@@ -249,7 +250,7 @@ fun BookmarkRow(path: String, onClick: () -> Unit, onRemove: (() -> Unit)? = nul
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(path.substringAfterLast('/'), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                path.substringBeforeLast('/').replace("/storage/emulated/0", "Internal storage"),
+                path.substringBeforeLast('/').replace(internalRoot, "Internal storage"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

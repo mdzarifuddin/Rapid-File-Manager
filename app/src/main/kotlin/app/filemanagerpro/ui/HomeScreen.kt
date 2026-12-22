@@ -66,7 +66,7 @@ private val downloads: Screen
 
 @Composable
 fun HomeScreen(vm: MainViewModel, padding: PaddingValues, openMenu: () -> Unit, openFile: (FileEntry) -> Unit) {
-    val data = vm.home ?: return
+    val data = vm.home ?: return Box(Modifier.fillMaxSize().padding(padding)) { SlowLoading() }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(horizontal = 12.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -227,7 +227,17 @@ private fun StorageCard(drive: Drive, modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-fun SideMenu(data: HomeData?, current: Screen, showHidden: Boolean, onToggleHidden: () -> Unit, appLock: Boolean, onToggleLock: () -> Unit, goTo: (Screen) -> Unit) {
+fun SideMenu(
+    data: HomeData?,
+    current: Screen,
+    showHidden: Boolean,
+    onToggleHidden: () -> Unit,
+    appLock: Boolean,
+    onToggleLock: () -> Unit,
+    version: String,
+    onCheckForUpdate: () -> Unit,
+    goTo: (Screen) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.width(290.dp).fillMaxHeight().background(colors.surfaceContainer).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         Column(Modifier.fillMaxWidth().background(Frame.bar).statusBarsPadding().padding(16.dp)) {
@@ -262,7 +272,16 @@ fun SideMenu(data: HomeData?, current: Screen, showHidden: Boolean, onToggleHidd
         }
         MenuGroup("Privacy") {
             Item(Shortcut("Private vault", R.drawable.ic_lock, Screen.Vault), current, goTo)
-            MenuItem(if (appLock) "Turn off app lock" else "Turn on app lock", R.drawable.ic_smartphone, false, onToggleLock)
+            MenuItem(if (appLock) "Turn off app lock" else "Turn on app lock", R.drawable.ic_lock, false, onToggleLock)
+        }
+        MenuGroup("About") {
+            MenuItem("Check for updates", R.drawable.ic_refresh, false, onCheckForUpdate)
+            Text(
+                "Version $version",
+                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

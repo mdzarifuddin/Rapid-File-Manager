@@ -1,5 +1,9 @@
 <paths>
     <root-path name="storage" path="storage/" />
-    <!-- Files opened from inside a ZIP, and pages made by the PDF reader. -->
-    <cache-path name="made" path="." />
+    <!-- Files opened from inside an archive, pages made by the PDF reader, and a downloaded update.
+         Never the whole cache: decrypted vault files live there too and must not leave the app. -->
+    <cache-path name="previews" path="previews/" />
+    <cache-path name="shared" path="shared/" />
+    <cache-path name="extracted" path="extracted/" />
+    <cache-path name="update" path="update/" />
 </paths>

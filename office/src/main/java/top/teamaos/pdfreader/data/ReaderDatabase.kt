@@ -148,7 +148,7 @@ class ReaderDatabase private constructor(context: Context) :
 
     /**
      * A database from a newer build, restored onto an older one, would otherwise make every query
-     * throw. History is rebuilt the same way an old schema is; marks are kept where they can be.
+     * throw. History is rebuilt the same way an old schema is. Marks hang off history rows, so they go too.
      */
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         db.execSQL("DROP TABLE IF EXISTS bookmarks")
@@ -390,15 +390,6 @@ class ReaderDatabase private constructor(context: Context) :
         Unit
     }
 
-    // ------------------------------------------------------------------- pruning
-
-    /**
-     * Enforce the size caps. Cheap enough to run on every document open.
-     *
-     * Three passes, cheapest first: drop page-size blobs beyond the most recent few dozen (they are
-     * by far the biggest column), then delete history rows past the cap, keeping anything
-     * favourited or bookmarked, then hand the freed pages back to the filesystem.
-     */
     // ---------------------------------------------------------------- marks
 
     /** Every stroke on a document, page by page. */
@@ -482,6 +473,13 @@ class ReaderDatabase private constructor(context: Context) :
         Unit
     }
 
+    // ------------------------------------------------------------------- pruning
+
+    /**
+     * Enforces the size caps; cheap enough to run on every document open. Drops page-size blobs
+     * beyond the most recent few dozen, then history rows past the cap, keeping anything favourited,
+     * bookmarked or drawn on, then hands the freed pages back to the filesystem.
+     */
     suspend fun prune() = io(Unit) {
         val db = writableDatabase
         db.beginTransaction()
@@ -500,6 +498,7 @@ class ReaderDatabase private constructor(context: Context) :
                 DELETE FROM documents
                 WHERE is_favorite = 0
                   AND id NOT IN (SELECT DISTINCT document_id FROM bookmarks)
+                  AND id NOT IN (SELECT DISTINCT document_id FROM marks)
                   AND id NOT IN (
                       SELECT id FROM documents ORDER BY last_opened_at DESC LIMIT ?
                   )
