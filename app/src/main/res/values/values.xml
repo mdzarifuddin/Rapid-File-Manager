@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">File Manager Pro</string>
+    <string name="app_name">Rapid File Manager</string>
     <color name="background">#F1F2F4</color>
     <style name="Theme.App" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/background</item>

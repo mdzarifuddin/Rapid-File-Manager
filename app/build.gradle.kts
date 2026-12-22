@@ -21,8 +21,8 @@ android {
         applicationId = "app.filemanagerpro"
         minSdk = 30
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.4.1"
         // Phones only need arm64. The emulator needs x86_64: build with -Pemulator.
         ndk { abiFilters += if (project.hasProperty("emulator")) listOf("x86_64") else listOf("arm64-v8a") }
     }

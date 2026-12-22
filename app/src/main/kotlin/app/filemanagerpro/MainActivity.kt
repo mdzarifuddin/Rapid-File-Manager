@@ -206,7 +206,7 @@ class MainActivity : ComponentActivity() {
         Scaffold(topBar = { Box(Modifier.fillMaxWidth().background(Frame.bar).statusBarsPadding()) }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(24.dp)) {
                 Box(Modifier.padding(top = 40.dp)) { AppLogo(76.dp) }
-                Text("File Manager Pro", Modifier.padding(top = 20.dp), style = MaterialTheme.typography.headlineSmall)
+                Text("Rapid File Manager", Modifier.padding(top = 20.dp), style = MaterialTheme.typography.headlineSmall)
                 Text(
                     "To show and manage your files, the app needs access to all files on this phone. Your files stay on the phone.",
                     Modifier.padding(top = 12.dp, bottom = 24.dp),

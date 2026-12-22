@@ -1,9 +1,9 @@
-# File Manager Pro
+# Rapid File Manager
 
 An Android file manager with tabs, a private vault, archives, a cleaner and built-in readers for PDF and Office files.
 All icons and the logo were drawn for this app.
 
-- Version 0.4.0, Android 11 and newer (made for Android 13)
+- Version 0.4.1, Android 11 and newer (made for Android 13)
 - Native Kotlin and Jetpack Compose, APK about 17 MB, mostly the PDF engine, document fonts, archive reader and player
 - No ads, no tracking. The internet is used only to look for and download new versions
 - Download: the APK of each version is on the [Releases](https://github.com/mdzarifuddin/Rapid-File-Explorar/releases) page
@@ -146,6 +146,7 @@ Last updated: 22 December 2026
 | Battery use, USB drive | - | Not tested |
 | 0.3.0: updates, picture viewer for the vault, review fixes | PC: builds, 57 engine tests pass | Not yet tested on a phone or emulator |
 | 0.4.0: Cleaner scan and clean, Analyzer, Home, player lock, rotate, speed, menu, details, floating window | Android 13 emulator (Pixel 6) | Pass |
+| 0.4.1: name changed to Rapid File Manager | Android 13 emulator (Pixel 6) | Pass |
 | 0.4.0: Apps sheet and share APK, favorites, paste bar, exit question, Open as, mini player, notification Close | - | Builds; not yet tried on the emulator |
 
 On the real phone (Xiaomi, Android 13) the app is installed and starts. Its features have not been tested there yet.

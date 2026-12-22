@@ -25,9 +25,9 @@ export JAVA_HOME="${JAVA_HOME:-/c/Program Files/Android/Android Studio/jbr}"
 ./gradlew :engine:test :app:assembleRelease
 
 apk="$LOCALAPPDATA/FileManagerPro-build/app/outputs/apk/release/app-release.apk"
-named="$(mktemp -d)/FileManagerPro-$version.apk"
+named="$(mktemp -d)/RapidFileManager-$version.apk"
 cp "$apk" "$named"
 
 git push origin main
-gh release create "$tag" "$named" --target main --title "File Manager Pro $version" --notes "$notes"
+gh release create "$tag" "$named" --target main --title "Rapid File Manager $version" --notes "$notes"
 echo "Released $tag"

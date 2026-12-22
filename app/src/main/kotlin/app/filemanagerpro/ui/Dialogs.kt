@@ -249,7 +249,7 @@ fun ExitDialog(working: Boolean, onStay: () -> Unit, onExit: (dontAskAgain: Bool
     var dontAsk by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onStay,
-        title = { Text("Exit File Manager Pro?", style = MaterialTheme.typography.titleLarge) },
+        title = { Text("Exit Rapid File Manager?", style = MaterialTheme.typography.titleLarge) },
         text = {
             Column {
                 if (working) {

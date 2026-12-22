@@ -248,7 +248,7 @@ fun SideMenu(
         Column(Modifier.fillMaxWidth().background(Frame.bar).statusBarsPadding().padding(16.dp)) {
             AppLogo()
             Spacer(Modifier.height(10.dp))
-            Text("File Manager Pro", style = MaterialTheme.typography.headlineSmall, color = Frame.text)
+            Text("Rapid File Manager", style = MaterialTheme.typography.headlineSmall, color = Frame.text)
         }
         // Only what Home doesn't already show: the kinds of files on Home are not repeated here.
         MenuGroup("Files") {

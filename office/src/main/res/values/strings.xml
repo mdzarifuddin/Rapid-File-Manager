@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">File Manager Pro</string>
+    <string name="app_name">Rapid File Manager</string>
 
     <string name="tab_recent">Recent</string>
     <string name="tab_all">All files</string>

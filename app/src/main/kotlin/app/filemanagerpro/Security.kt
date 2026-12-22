@@ -186,7 +186,7 @@ class LockActivity : ComponentActivity() {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     AppLogo(76.dp)
-                    Text("File Manager Pro", Modifier.padding(top = 20.dp, bottom = 28.dp), MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.headlineSmall)
+                    Text("Rapid File Manager", Modifier.padding(top = 20.dp, bottom = 28.dp), MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.headlineSmall)
                     Button(::ask, shape = MaterialTheme.shapes.small) { Text(if (isConfirming) "Confirm" else "Unlock") }
                 }
             }
@@ -210,7 +210,7 @@ class LockActivity : ComponentActivity() {
         val signal = CancellationSignal()
         asking = signal
         BiometricPrompt.Builder(this)
-            .setTitle(if (isConfirming) "Confirm it's you" else "Unlock File Manager Pro")
+            .setTitle(if (isConfirming) "Confirm it's you" else "Unlock Rapid File Manager")
             .setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
             .build()
             .authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
