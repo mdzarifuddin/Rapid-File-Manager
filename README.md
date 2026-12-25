@@ -195,3 +195,13 @@ The APK is written to `%LOCALAPPDATA%\FileManagerPro-build\app\outputs\apk\relea
 | `scripts/` | `release.sh`, which publishes a new version |
 | `design-review/` | Screenshots and the logo |
 | `signing/` | Private signing key (not in git) |
+
+## Changelog
+
+### v0.5.1 (2026-12-25)
+- Security: the Shizuku helper runs as the shell user and previously accepted any path;
+  it is now confined to `/storage/` inside the privileged process (canonicalised, so
+  `..` traversal cannot escape), backing the UI’s Android/data gate server-side.
+- Vault minimum PIN raised from 4 to 6 digits.
+- UI: Home "kind" buttons changed from a white-icon-on-gradient chip to one calm tonal
+  pill per kind (the gradient the earlier review missed).
