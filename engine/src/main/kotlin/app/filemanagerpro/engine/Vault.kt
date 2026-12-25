@@ -468,7 +468,9 @@ class Vault(
 
     companion object {
         const val FOLDER = INTERNAL_PREFIX + "vault"
-        const val MIN_PIN = 4
+        // 6 digits (1,000,000 combinations) raises the brute-force cost meaningfully
+        // over a 4-digit PIN while staying easy to remember for a local vault.
+        const val MIN_PIN = 6
         private const val KEYS = "keys"
         private const val PIN = "pin"
         private const val RECOVERY = "recovery"

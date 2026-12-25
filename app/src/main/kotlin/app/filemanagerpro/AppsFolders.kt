@@ -130,17 +130,30 @@ object AppsFolders {
 class FileService : IFileService.Stub() {
     override fun destroy() = exitProcess(0)
 
+    /**
+     * This service runs as the shell user, which can read ANY path — including other
+     * apps' private /data/data and system files. The app only ever needs shared
+     * storage, so every request is confined to /storage/ (resolved through
+     * canonicalPath so "/storage/../data/..." traversal can't escape). A path outside
+     * it is rejected here, in the privileged process, not merely in the UI.
+     */
+    private fun safe(path: String?): File? {
+        val raw = path ?: return null
+        val canonical = runCatching { File(raw).canonicalFile }.getOrNull() ?: return null
+        return if (canonical.path == "/storage" || canonical.path.startsWith("/storage/")) canonical else null
+    }
+
     override fun list(path: String?): MutableList<String>? =
-        File(path ?: return null).listFiles()?.mapTo(ArrayList()) {
+        safe(path)?.listFiles()?.mapTo(ArrayList()) {
             "${it.name}\u0000${if (it.isDirectory) 1 else 0}\u0000${if (it.isDirectory) 0 else it.length()}\u0000${it.lastModified()}"
         }
 
     override fun open(path: String?): ParcelFileDescriptor? =
-        runCatching { ParcelFileDescriptor.open(File(path ?: return null), ParcelFileDescriptor.MODE_READ_ONLY) }.getOrNull()
+        runCatching { ParcelFileDescriptor.open(safe(path) ?: return null, ParcelFileDescriptor.MODE_READ_ONLY) }.getOrNull()
 
     override fun copy(from: String?, to: String?): String? = try {
-        val source = File(from ?: return "No source")
-        val target = File(to ?: return "No target")
+        val source = safe(from) ?: return "Not allowed"
+        val target = safe(to) ?: return "Not allowed"
         if (!source.exists()) "It is no longer there"
         else if (source.isDirectory) { source.copyRecursively(target, overwrite = false); null }
         else { target.parentFile?.mkdirs(); source.copyTo(target, overwrite = false); null }
@@ -149,5 +162,5 @@ class FileService : IFileService.Stub() {
     }
 
     override fun delete(path: String?): String? =
-        if (File(path ?: return "No path").deleteRecursively()) null else "Couldn't delete"
+        if ((safe(path) ?: return "Not allowed").deleteRecursively()) null else "Couldn't delete"
 }

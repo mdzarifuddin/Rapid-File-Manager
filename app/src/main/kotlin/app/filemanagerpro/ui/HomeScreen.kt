@@ -43,7 +43,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -73,11 +72,11 @@ fun HomeScreen(vm: MainViewModel, padding: PaddingValues, openMenu: () -> Unit, 
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            KindButton("Images", R.drawable.ic_image_fill, Color(0xFFFFC61A), Color(0xFFF39C00)) { vm.open(Screen.Media(Category.IMAGES)) }
-            KindButton("Videos", R.drawable.ic_videocam_fill, Color(0xFF2CDCC4), Color(0xFF0EAE95)) { vm.open(Screen.Media(Category.VIDEOS)) }
-            KindButton("Documents", R.drawable.ic_description_fill, Color(0xFF3DA5FB), Color(0xFF1F6FEB)) { vm.open(Screen.Media(Category.DOCUMENTS)) }
-            KindButton("Music", R.drawable.ic_music_note, Color(0xFFFF6B88), Color(0xFFF03A60)) { vm.open(Screen.Media(Category.AUDIO)) }
-            KindButton("Apps", R.drawable.ic_android, Color(0xFFDB62F0), Color(0xFFA633CC)) { vm.open(Screen.Apps) }
+            KindButton("Images", R.drawable.ic_image_fill, Color(0xFFF39C00)) { vm.open(Screen.Media(Category.IMAGES)) }
+            KindButton("Videos", R.drawable.ic_videocam_fill, Color(0xFF0EAE95)) { vm.open(Screen.Media(Category.VIDEOS)) }
+            KindButton("Documents", R.drawable.ic_description_fill, Color(0xFF1F6FEB)) { vm.open(Screen.Media(Category.DOCUMENTS)) }
+            KindButton("Music", R.drawable.ic_music_note, Color(0xFFF03A60)) { vm.open(Screen.Media(Category.AUDIO)) }
+            KindButton("Apps", R.drawable.ic_android, Color(0xFFA633CC)) { vm.open(Screen.Apps) }
         }
         for (pair in data.drives.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -179,12 +178,12 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer).then(modifier), content = content)
 }
 
-/** Wide rounded button for a kind of file, each in its own color. */
+/** Wide rounded button for a kind of file: one calm tonal pill tinted with its colour. */
 @Composable
-private fun RowScope.KindButton(label: String, icon: Int, top: Color, bottom: Color, onClick: () -> Unit) {
+private fun RowScope.KindButton(label: String, icon: Int, tint: Color, onClick: () -> Unit) {
     Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(56.dp, 40.dp).background(Brush.verticalGradient(listOf(top, bottom)), CircleShape), Alignment.Center) {
-            Icon(painterResource(icon), null, Modifier.size(24.dp), Color.White)
+        Box(Modifier.size(56.dp, 40.dp).background(tint.copy(alpha = 0.16f), CircleShape), Alignment.Center) {
+            Icon(painterResource(icon), null, Modifier.size(22.dp), tint)
         }
         Text(label, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
     }
